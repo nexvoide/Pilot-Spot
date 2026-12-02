@@ -121,7 +121,7 @@ export class BinanceUpstreamClient {
     const startedAt = performance.now();
 
     try {
-      const response = await this.fetchImplementation(url, {
+      const response = await this.fetchImplementation.call(globalThis, url, {
         headers: { Accept: 'application/json' },
         method: 'GET',
         signal: controller.signal,

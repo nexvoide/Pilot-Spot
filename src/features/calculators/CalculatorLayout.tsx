@@ -19,7 +19,7 @@ export function CalculatorLayout({
       className={`calculator-page${compact ? ' calculator-page-compact' : ''}`}
     >
       <Link className="back-link" to="/coins">
-        ← Back to markets
+        Back to spot planner
       </Link>
       <nav className="calculator-tabs" aria-label="Calculators">
         <NavLink to="/calculators/average-buy" className={({ isActive }) => `calculator-tab${isActive ? ' is-active' : ''}`}>
@@ -31,7 +31,7 @@ export function CalculatorLayout({
       </nav>
       {!compact && (
         <>
-          <p className="eyebrow">Independent calculator</p>
+          <p className="eyebrow">Planning calculator</p>
           <h1 id="calculator-page-title">{title}</h1>
           <p className="calculator-intro">{description}</p>
         </>

@@ -298,12 +298,17 @@ export function DashboardPage() {
               Live Binance public data, market context, and hypothetical levels—kept separate from
               execution.
             </p>
-            {capitalValue === null && (
+            {(
               <div className="setup-callout">
-                <div><strong>Start with your planning capital</strong><span>Set an amount to calculate buying and take-profit levels.</span></div>
-                <Link to="/setup-capital">Set capital <span aria-hidden="true">→</span></Link>
+                <div><strong>{capitalValue === null ? 'Start with your planning capital' : `Planning capital: ${capitalValue.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} USDT`}</strong><span>{capitalValue === null ? 'Set an amount to calculate buying and take-profit levels.' : 'Your spot sizing and planning method are managed here.'}</span></div>
+                <Link to="/setup-capital">{capitalValue === null ? 'Set capital' : 'Edit capital settings'}</Link>
               </div>
             )}
+          </section>
+
+          <section className="dashboard-technical-launch" aria-label="Technical Analysis update">
+            <div><strong>New: Crypto, Gold &amp; Silver charts</strong><span>Interactive charts, clear market bias and entry/risk planning in one workspace.</span></div>
+            <Link to="/technical-analysis">Open technical analysis</Link>
           </section>
 
           <section className="default-market-section" aria-labelledby="market-list-title">

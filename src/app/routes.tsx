@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { AverageBuyCalculatorPage } from '@/features/calculators/AverageBuyCalculatorPage';
@@ -8,18 +9,21 @@ import { NotFoundPage } from '@/features/foundation/NotFoundPage';
 import { WorldEconomyPage } from '@/features/economy/WorldEconomyPage';
 import { WalletTrackingPage } from '@/features/wallet-tracking/WalletTrackingPage';
 import { CryptoNewsPage } from '@/features/news/CryptoNewsPage';
+import { OverviewPage } from '@/features/overview/OverviewPage';
+const TechnicalAnalysisPage = lazy(() => import('@/features/technical-analysis/TechnicalAnalysisPage').then((module) => ({ default: module.TechnicalAnalysisPage })));
 
 export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
         <Route element={<AppShell />}>
-          <Route index element={<DashboardPage />} />
+          <Route index element={<OverviewPage />} />
           <Route path="setup-capital" element={<CapitalSetupPage />} />
           <Route path="coins" element={<DashboardPage />} />
           <Route path="world-economy" element={<WorldEconomyPage />} />
           <Route path="wallet-tracking" element={<WalletTrackingPage />} />
           <Route path="news" element={<CryptoNewsPage />} />
+          <Route path="technical-analysis" element={<Suspense fallback={<p role="status">Opening technical analysis…</p>}><TechnicalAnalysisPage /></Suspense>} />
           <Route path="analysis" element={<DashboardPage />} />
           <Route path="analysis/:symbol" element={<DashboardPage />} />
           <Route path="calculators/average-buy" element={<AverageBuyCalculatorPage />} />

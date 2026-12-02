@@ -1,0 +1,39 @@
+Candlelane — Market workspace v4
+Version: 0.4.0
+Source commit: fec818eb26f5e34fb3291d71a131aac73a9c468f
+
+WHAT CHANGED
+- New Candlelane name, geometric logo, favicon, app icons and browser page titles.
+- New Overview home with links to the existing workspaces.
+- Professional navigation: Overview; Trading; Research; Tools.
+- Trading: Technical analysis and Spot planner.
+- Research: World economy, Crypto news and Whale tracking.
+- Tools: Average buy and Profit calculator.
+- Capital setup and editing live inside Spot planner, not the global navbar.
+- Responsive mobile menu, accessible dropdowns, keyboard focus and active states.
+- Navigation configuration can accept a future trading section when implemented.
+- Existing browser-storage keys and older routes are retained.
+
+RUN THIS RELEASE
+Stop the older local server. Extract this NEW folder, then run:
+npm ci
+npm run dev
+Open the Vite address printed in the terminal. The brand should read Candlelane.
+Accept the PWA Update prompt if an older app shell is cached.
+Logo SVG/PNG and palette notes are included in the brand folder.
+
+CHECKS
+- TypeScript and production build passed.
+- Nine focused navigation/app/capital tests passed.
+- Full suite: 239 passed; one existing wallet-alert formatting assertion failed ($2.00M expected, $2M returned). That unrelated formatter was unchanged.
+- Desktop dropdowns and contextual capital navigation were checked.
+- 390px mobile and 820px tablet frames had no horizontal overflow.
+- Selecting a page from the mobile menu closed it correctly.
+
+EXISTING DATA LIMITS
+The free crypto/metals feeds and Overview calculations are retained. Gold/Silver
+are Binance USDT perpetual contracts, not a broker's XAU/USD or XAG/USD spot feed.
+The hosted review server could not retrieve Binance candle history in the last
+feed check; local data and browser price streaming worked. This visual/navigation
+release does not claim to resolve that host/provider restriction.
+No paid metals key is required. See METALS_SETUP.md and TECHNICAL_ANALYSIS.md.

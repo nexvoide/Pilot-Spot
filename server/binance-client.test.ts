@@ -6,6 +6,15 @@ import { UpstreamError } from './errors.js';
 const ticker = { price: '100.25', symbol: 'BTCUSDT' };
 
 describe('BinanceUpstreamClient', () => {
+  it('preserves the native fetch receiver required by Worker hosting', async () => {
+    const workerFetch = vi.fn(function (this: unknown) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return Promise.resolve(new Response(JSON.stringify(ticker)));
+    }) as typeof fetch;
+    const client = new BinanceUpstreamClient(workerFetch, 100);
+    await expect(client.getJson('/api/v3/ticker/price', tickerPriceSchema, { symbol: 'BTCUSDT' })).resolves.toMatchObject({ data: ticker, provider: 'primary' });
+  });
+
   it('uses the primary provider when it returns a valid response', async () => {
     const fetchImplementation = vi.fn().mockResolvedValue(new Response(JSON.stringify(ticker)));
     const client = new BinanceUpstreamClient(fetchImplementation, 100);

@@ -37,7 +37,7 @@ vi.mock('@/features/market-data/useMarketConnection', () => ({
 describe('App', () => {
   beforeEach(() => {
     window.localStorage.clear();
-    window.history.pushState({}, '', '/');
+    window.history.pushState({}, '', '/coins');
   });
   it('offers capital setup instead of showing loading ladders when capital is not set', () => {
     render(
@@ -68,14 +68,14 @@ describe('App', () => {
     expect(
       screen.getByRole('heading', { name: /explore spot markets with a clear plan/i }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /spot ladder analyzer home/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /candlelane home/i })).toHaveAttribute(
       'href',
       '/',
     );
     expect(screen.getByRole('button', { name: /open sui analysis/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /open xrp analysis/i })).toBeInTheDocument();
     expect(screen.getByText('Market data connected')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /setup capital/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /^set capital$/i })).toHaveAttribute(
       'href',
       '/setup-capital',
     );

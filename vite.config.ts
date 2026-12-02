@@ -20,30 +20,30 @@ function localOnly() {
 
 export default defineConfig({
   plugins: [
-    localOnly(),
+    ...(process.env.SITES_MANAGED_LINUX_CONTAINER === '1' ? [] : [localOnly()]),
     react(),
     tailwindcss(),
     VitePWA({
-      includeAssets: ['spot-ladder-logo.png', 'spot-ladder-apple.png'],
+      includeAssets: ['candlelane-mark.svg', 'candlelane-apple.png'],
       manifest: {
         background_color: '#0f131c',
         display: 'standalone',
         icons: [
           {
             sizes: '192x192',
-            src: '/spot-ladder-192.png',
+            src: '/candlelane-192.png',
             type: 'image/png',
           },
           {
             sizes: '512x512',
-            src: '/spot-ladder-512.png',
+            src: '/candlelane-512.png',
             type: 'image/png',
           },
         ],
-        name: 'Spot Ladder Analyzer',
-        short_name: 'Spot Ladder',
+        name: 'Candlelane — Market workspace',
+        short_name: 'Candlelane',
         start_url: '/',
-        theme_color: '#0f131c',
+        theme_color: '#0b1119',
       },
       registerType: 'prompt',
       workbox: {
@@ -60,6 +60,7 @@ export default defineConfig({
   },
   server: {
     host: '127.0.0.1',
+    allowedHosts: process.env.SITES_MANAGED_LINUX_CONTAINER === '1' ? true : undefined,
     proxy: {
       '/api': {
         changeOrigin: true,

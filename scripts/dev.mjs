@@ -4,8 +4,8 @@ import { loadEnvFile } from 'node:process';
 
 if (existsSync('.env.local')) loadEnvFile('.env.local');
 
-const api = spawn('npx', ['tsx', 'watch', 'server/index.ts'], { stdio: 'inherit' });
-const client = spawn('npx', ['vite'], { stdio: 'inherit' });
+const api = spawn(process.execPath, ['--import', 'tsx', '--watch', 'server/index.ts'], { stdio: 'inherit' });
+const client = spawn('npx', ['vite', ...process.argv.slice(2)], { stdio: 'inherit' });
 
 function stop() {
   api.kill('SIGTERM');

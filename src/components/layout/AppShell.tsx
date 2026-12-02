@@ -1,84 +1,85 @@
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { useCapitalSettings } from '@/features/capital-settings/context';
+import { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useMarketConnection } from '@/features/market-data/useMarketConnection';
-
-const navigationItems = [
-  { label: 'Setup capital', shortLabel: 'Capital', to: '/setup-capital' },
-  { label: 'Coins dashboard', shortLabel: 'Markets', to: '/coins' },
-  { label: 'World Economy Flow', shortLabel: 'World', to: '/world-economy' },
-  { label: 'Crypto news', shortLabel: 'News', to: '/news' },
-  { label: 'Wallet tracking', shortLabel: 'Whales', to: '/wallet-tracking' },
-  { label: 'Extra tools', shortLabel: 'Tools', to: '/calculators/average-buy' },
-] as const;
-
-function formatCapital(capital: string | null): string {
-  if (capital === null) {
-    return 'Not set';
-  }
-  const [whole, fraction] = capital.split('.');
-  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${fraction ? `.${fraction}` : ''}`;
-}
+import { brand } from '@/lib/brand';
+import { AppIcon } from './AppIcon';
+import { activeNavigationGroup, navigationGroups, pageName } from './navigation';
+import './navigation.css';
 
 function connectionLabel(status: ReturnType<typeof useMarketConnection>): string {
-  if (status === 'connected') {
-    return 'Market data connected';
-  }
-  if (status === 'degraded') {
-    return 'Market data degraded';
-  }
-  if (status === 'checking') {
-    return 'Checking market data';
-  }
+  if (status === 'connected') return 'Market data connected';
+  if (status === 'degraded') return 'Market data degraded';
+  if (status === 'checking') return 'Checking market data';
   return 'Market data unavailable';
 }
 
 export function AppShell() {
-  const { globalCapital } = useCapitalSettings();
   const connection = useMarketConnection();
   const { pathname } = useLocation();
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const previousPath = useRef(pathname);
+  const activeGroup = activeNavigationGroup(pathname);
 
-  return (
-    <div className="app-shell">
-      <a className="skip-link" href="#main-content">Skip to content</a>
-      <header className="app-header">
-        <NavLink className="brand" to="/" aria-label="Spot Ladder Analyzer home">
-          <img className="brand-mark" src="/spot-ladder-logo.png" alt="" />
-          <span>Spot Ladder</span>
+  useEffect(() => {
+    setOpenGroup(null); setMobileOpen(false);
+    document.title = `${brand.name} · ${pageName(pathname)}`;
+    if (previousPath.current !== pathname) {
+      document.getElementById('main-content')?.focus({ preventScroll: true });
+      if (window.scrollY > 0) window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
+    previousPath.current = pathname;
+  }, [pathname]);
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      if (!headerRef.current?.contains(event.target as Node)) { setOpenGroup(null); setMobileOpen(false); }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (openGroup) { setOpenGroup(null); triggerRefs.current[openGroup]?.focus(); }
+      else if (mobileOpen) { setMobileOpen(false); toggleRef.current?.focus(); }
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
+  }, [openGroup, mobileOpen]);
+
+  return <div className={`app-shell${pathname.startsWith('/technical-analysis') ? ' app-shell-terminal' : ''}`}>
+    <a className="skip-link" href="#main-content">Skip to content</a>
+    <header className="site-header" ref={headerRef}>
+      <div className="site-header-inner">
+        <NavLink className="site-brand" to="/" aria-label={`${brand.name} home`}>
+          <img src={brand.mark} className="site-brand-mark" width="38" height="38" alt="" />
+          <span className="site-wordmark">Candlelane<span className="site-brand-caption">MARKET WORKSPACE</span></span>
         </NavLink>
-        <nav aria-label="Primary navigation" className="app-navigation">
-          {navigationItems.map((item) => (
-            <NavLink
-              className={({ isActive }) => `app-navigation-link${isActive || (item.to === '/coins' && pathname.startsWith('/analysis')) || (item.to === '/calculators/average-buy' && pathname.startsWith('/calculators/')) ? ' is-active' : ''}`}
-              key={item.label}
-              to={item.to}
-              aria-label={item.label}
-            >
-              <span className="navigation-label-full">{item.label}</span>
-              <span className="navigation-label-short" aria-hidden="true">{item.shortLabel}</span>
-            </NavLink>
-          ))}
+        <nav id="primary-navigation" aria-label="Primary navigation" className={`primary-nav${mobileOpen ? ' is-mobile-open' : ''}`}>
+          <NavLink to="/" end className={({ isActive }) => `primary-nav-link${isActive ? ' is-active' : ''}`}>Overview</NavLink>
+          {navigationGroups.map((group) => <div className={`nav-group${openGroup === group.id ? ' is-open' : ''}`} key={group.id}>
+            <button type="button" className={`primary-nav-link nav-disclosure${activeGroup === group.id ? ' is-active' : ''}`} ref={(node) => { triggerRefs.current[group.id] = node; }} aria-expanded={openGroup === group.id} aria-controls={`nav-panel-${group.id}`} onClick={() => setOpenGroup((current) => current === group.id ? null : group.id)} onKeyDown={(event) => {
+              if (event.key === 'ArrowDown') { event.preventDefault(); setOpenGroup(group.id); window.setTimeout(() => document.getElementById(`nav-panel-${group.id}`)?.querySelector('a')?.focus(), 0); }
+            }}>{group.label}<AppIcon name="chevron" size={14} /></button>
+            <div className="nav-panel" id={`nav-panel-${group.id}`} hidden={openGroup !== group.id}>
+              <p className="nav-panel-caption">{group.description}</p>
+              {group.links.map((item) => <NavLink className={({ isActive }) => `nav-destination${isActive || item.to === '/coins' && ['/analysis', '/setup-capital', '/settings'].some((p) => pathname.startsWith(p)) ? ' is-active' : ''}`} key={item.to} to={item.to} onClick={() => { setOpenGroup(null); setMobileOpen(false); }}>
+                <span className="nav-destination-icon"><AppIcon name={item.icon} /></span><span><strong>{item.label}</strong><small>{item.description}</small></span>
+              </NavLink>)}
+            </div>
+          </div>)}
+          <Link to="/technical-analysis" className="nav-mobile-cta" onClick={() => setMobileOpen(false)}>Open analysis</Link>
         </nav>
-        <div className="app-header-metrics">
-          <span
-            className={`connection-chip connection-chip-${connection}`}
-            title={connectionLabel(connection)}
-          >
-            <i aria-hidden="true" />
-            <span>{connectionLabel(connection)}</span>
-          </span>
-          <NavLink className="capital-chip" to="/setup-capital">
-            <span>Capital</span>
-            <strong>{globalCapital === null ? formatCapital(globalCapital) : `$${formatCapital(globalCapital)}`}</strong>
-            {globalCapital !== null && <em>USDT</em>}
-          </NavLink>
+        <div className="site-header-actions">
+          <Link className="site-launch-button" to="/technical-analysis">Open analysis</Link>
+          <button className="mobile-nav-toggle" type="button" aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={mobileOpen} aria-controls="primary-navigation" ref={toggleRef} onClick={() => { setMobileOpen((value) => !value); setOpenGroup(null); }}><AppIcon name={mobileOpen ? 'close' : 'menu'} size={22} /></button>
         </div>
-      </header>
-      <main className="app-main" id="main-content" tabIndex={-1}>
-        <Outlet />
-      </main>
-      <footer className="app-footer">
-        Educational market analysis only. Hypothetical levels are not orders or financial advice.
-      </footer>
-    </div>
-  );
+      </div>
+    </header>
+    <main className="app-main" id="main-content" tabIndex={-1}><Outlet /></main>
+    <footer className="site-footer">
+      <div className="site-footer-top"><span className="footer-brand">{brand.name}<small>Clarity before your next trade.</small></span><nav aria-label="Footer navigation"><Link to="/technical-analysis">Analysis</Link><Link to="/coins">Spot planner</Link><Link to="/calculators/average-buy">Calculators</Link></nav></div>
+      <div className="site-footer-bottom"><p>Educational market analysis. Planning levels are hypothetical and do not place orders.</p><span className={`footer-connection footer-connection-${connection}`} title="Public market-data service availability; individual workspaces show their own feed freshness."><i aria-hidden="true" />{connectionLabel(connection)}</span></div>
+    </footer>
+  </div>;
 }

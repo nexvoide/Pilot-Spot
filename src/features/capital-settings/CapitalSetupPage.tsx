@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useCapitalSettings } from '@/features/capital-settings/context';
 import Decimal from '@/lib/calculations/financial-decimal';
 
@@ -50,6 +50,7 @@ export function CapitalSetupPage() {
 
   return (
     <section className="capital-setup" aria-labelledby="capital-setup-title">
+      <nav className="capital-breadcrumb" aria-label="Spot planner breadcrumb"><Link to="/coins">Spot planner</Link><span aria-hidden="true">/</span><span>Capital settings</span></nav>
       <div className="capital-setup-intro">
         <p className="terminal-kicker">
           <span aria-hidden="true" /> Planning capital
@@ -161,7 +162,7 @@ export function CapitalSetupPage() {
         )}
 
         <button className="terminal-primary-button capital-confirm-button" type="submit">
-          Confirm &amp; continue to dashboard <span aria-hidden="true">→</span>
+          Save &amp; return to spot planner
         </button>
       </form>
     </section>

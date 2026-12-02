@@ -10,8 +10,11 @@ import { getCryptoSizes, getCryptoGlobalSize, getCompanySize, getListedEquitySiz
 import { getWalletTrackingStatus } from './wallet-tracking.js';
 import { getWalletDetails, getWalletExtras, getWalletWinRates } from './wallet-details.js';
 import { handleWalletManager } from './wallet-manager.js';
+import { getTechnicalTrades, getTechnicalDerivatives, getTechnicalEvents } from './technical-market.js';
+import { MetalsDataService, metalFeedStatus } from './metals-data.js';
 
 const service = new MarketDataService();
+const metals = new MetalsDataService();
 
 export async function handleApiRequest(
   request: IncomingMessage,
@@ -59,6 +62,13 @@ export async function handleApiRequest(
 }
 
 async function route(url: URL): Promise<unknown> {
+  if (url.pathname === '/api/technical/metals/status') return metalFeedStatus();
+  if (url.pathname === '/api/technical/metals/candles') return metals.getCandles(url.searchParams.get('symbol') ?? '', url.searchParams.get('interval') ?? '15m');
+  if (url.pathname === '/api/technical/metals/quote') return metals.getQuote(url.searchParams.get('symbol') ?? '');
+  if (url.pathname === '/api/technical/metals/trades') return metals.getTrades(url.searchParams.get('symbol') ?? '');
+  if (url.pathname === '/api/technical/trades') return getTechnicalTrades(readSymbol(url));
+  if (url.pathname === '/api/technical/derivatives') return getTechnicalDerivatives(readSymbol(url));
+  if (url.pathname === '/api/technical/events') return getTechnicalEvents();
   if (url.pathname === '/api/wallet-tracking') return getWalletTrackingStatus();
   if (url.pathname === '/api/wallet-tracking/details') return getWalletDetails(url.searchParams.get('address') ?? '');
   if (url.pathname === '/api/wallet-tracking/details/extras') return getWalletExtras(url.searchParams.get('address') ?? '');
@@ -103,7 +113,7 @@ async function route(url: URL): Promise<unknown> {
   if (url.pathname === '/api/klines') {
     const interval = url.searchParams.get('interval') ?? '';
     const limit = parseBoundedNumber(url.searchParams.get('limit'), 200, 2, 1_000);
-    return service.getKlines(readSymbol(url), interval as '15m' | '1h' | '4h' | '1d', limit);
+    return service.getKlines(readSymbol(url), interval as '5m' | '15m' | '1h' | '4h' | '1d', limit);
   }
 
   if (url.pathname === '/api/market-snapshot') {

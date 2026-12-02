@@ -8,6 +8,8 @@ import walletTrackingHandler from '../api/wallet-tracking/[action].js';
 import walletDetailsHandler from '../api/wallet-tracking/details/[action].js';
 import walletManagerHandler from '../api/wallet-manager/[action].js';
 import economyHandler from '../api/economy/[action].js';
+import technicalHandler from '../api/technical/[action].js';
+import metalsHandler from '../api/technical/metals/[action].js';
 
 describe('Vercel nested API routes', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -20,6 +22,9 @@ describe('Vercel nested API routes', () => {
     [walletManagerHandler, 'POST', '/api/wallet-manager/unlock'],
     [walletManagerHandler, 'DELETE', '/api/wallet-manager/wallets'],
     [economyHandler, 'GET', '/api/economy/crypto-sizes'],
+    [technicalHandler, 'GET', '/api/technical/events'],
+    [metalsHandler, 'GET', '/api/technical/metals/status'],
+    [metalsHandler, 'GET', '/api/technical/metals/candles?symbol=XAUUSD&interval=15m'],
   ])('forwards %s %s %s to the public API handler', async (handler, method, url) => {
     const request = { method, url } as IncomingMessage;
     const response = {} as ServerResponse;

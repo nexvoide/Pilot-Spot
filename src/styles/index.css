@@ -3445,3 +3445,10 @@ body { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 480px) { .wallet-leaderboard-backdrop { padding: .65rem; } .wallet-leaderboard { max-height: 90dvh; } .wallet-leaderboard-heading { padding: 1rem; } .wallet-leaderboard-body { padding: .9rem 1rem 1rem; } .wallet-leaderboard-row { grid-template-columns: 1.45rem 2rem minmax(0, 1fr) auto; gap: .45rem; padding: .65rem .5rem; } .wallet-leaderboard-avatar { width: 2rem; height: 2rem; } .wallet-leaderboard-performance { min-width: 5.8rem; } .wallet-leaderboard-performance small { font-size: .59rem; } }
 @media (max-width: 600px) { .wallet-manager-backdrop { padding: .5rem; } .wallet-manager { padding: 1rem; } .wallet-manager-list li { align-items: flex-start; } }
 
+
+/* Technical dashboard entry, including metals. */
+.dashboard-technical-launch { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin: 1rem 0; padding: 1rem 1.2rem; border: 1px solid #38544d; border-radius: .8rem; background: linear-gradient(100deg, #142c28, #151e2b); }
+.dashboard-technical-launch > div { display: grid; gap: .35rem; }
+.dashboard-technical-launch strong { color: #e5f6ef; font-size: 1rem; }
+.dashboard-technical-launch span { color: #a2b7b4; font-size: .875rem; }
+.dashboard-technical-launch a { display: inline-block; padding: .65rem .85rem; border: 1px solid #477c6b; border-radius: .5rem; background: #24483d; color: #a1f2d6; font-size: .875rem; font-weight: 600; text-decoration: none; }

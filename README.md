@@ -1,8 +1,47 @@
-# Spot Ladder Analyzer
+# Candlelane — Market workspace v4
+
+Candlelane brings technical analysis, spot planning and market research into a
+single workspace. This release replaces the Pilot Spot / Spot Ladder branding
+and reorganizes navigation around the task a visitor wants to complete.
+
+| Section | Pages |
+| --- | --- |
+| Overview | Product home and workspace shortcuts |
+| Trading | Technical analysis; Spot planner |
+| Research | World economy; Crypto news; Whale tracking |
+| Tools | Average buy; Profit calculator |
+
+Capital controls belong to the **Spot planner** and its plan pages. There is no
+capital setup link or balance chip in the global header. Existing saved capital,
+planning preferences, journals and route bookmarks are preserved. The navigation
+configuration in `src/components/layout/navigation.ts` can be extended when a
+future trading workspace is implemented; no unfinished Futures page is shown.
+
+The responsive header has click-to-open dropdowns, keyboard access, outside-click
+and Escape dismissal, active-section states and a collapsible mobile menu.
+A new home page introduces the existing workspaces without asking for capital.
+The name, icon, browser titles, favicon and installable-app branding are updated.
+Logo assets and the palette are included under `brand/`.
+
+## Open this release
+
+Extract into **Candlelane-Workspace-v4**, stop your older local server, run
+`npm ci` then `npm run dev`, and open the printed Vite address. The home page
+should say Candlelane. Accept the PWA **Update** prompt if an older shell is
+cached. Node 22.13+ and npm 10+ are required.
+
+Crypto, Gold XAU/USDT and Silver XAG/USDT analysis still uses free public feeds;
+no paid market-data key is required. Metals are explicitly labeled Binance
+perpetual contracts, whose prices can differ from broker XAU/USD/XAG/USD spot
+quotes. The existing plain-English Overview and indicator calculations remain.
+See [METALS_SETUP.md](METALS_SETUP.md) for data availability and setup details.
+The hosted review server could not retrieve Binance candle history in the last
+feed check, although local history and browser price streaming worked. This
+navigation/branding release does not claim to resolve that hosting limitation.
 
 ## Local use
 
-Spot Ladder runs locally without an account. The local production server and Vite development server bind to `127.0.0.1`; the local API rejects non-loopback clients, forwarded requests, non-local hostnames and cross-site requests. `HOST` cannot override the production bind address.
+Candlelane runs locally without an account. The local production server and Vite development server bind to `127.0.0.1`; the local API rejects non-loopback clients, forwarded requests, non-local hostnames and cross-site requests. `HOST` cannot override the production bind address.
 
 Use Node.js 22.13 or later and npm 10 or later:
 

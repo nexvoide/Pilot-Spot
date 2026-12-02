@@ -10,7 +10,7 @@ import { serverConfig } from './config.js';
 import { ApiError } from './errors.js';
 import { Decimal } from 'decimal.js';
 
-export type CandleInterval = '15m' | '1h' | '4h' | '1d';
+export type CandleInterval = '5m' | '15m' | '1h' | '4h' | '1d';
 
 export interface EligiblePair {
   baseAsset: string;
@@ -280,7 +280,7 @@ function validateSymbol(value: string): string {
 }
 
 function validateInterval(value: string): asserts value is CandleInterval {
-  if (value !== '15m' && value !== '1h' && value !== '4h' && value !== '1d') {
+  if (value !== '5m' && value !== '15m' && value !== '1h' && value !== '4h' && value !== '1d') {
     throw new ApiError('The requested candle interval is not supported.', 400, 'INVALID_INTERVAL');
   }
 }
