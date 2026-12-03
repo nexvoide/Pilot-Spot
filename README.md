@@ -1,8 +1,9 @@
-# Candlelane — Market workspace v4
+# Candlelane — Market workspace v5
 
 Candlelane brings technical analysis, spot planning and market research into a
-single workspace. This release replaces the Pilot Spot / Spot Ladder branding
-and reorganizes navigation around the task a visitor wants to complete.
+single workspace. Version 5 adds labelled support/resistance lines and shaded
+zones on each chart, plus independent free event feeds with explicit fallback
+status. It retains the Candlelane branding and navigation from version 4.
 
 | Section | Pages |
 | --- | --- |
@@ -25,10 +26,10 @@ Logo assets and the palette are included under `brand/`.
 
 ## Open this release
 
-Extract into **Candlelane-Workspace-v4**, stop your older local server, run
+Extract into **Candlelane-Levels-Calendar-v5**, stop your older local server, run
 `npm ci` then `npm run dev`, and open the printed Vite address. The home page
-should say Candlelane. Accept the PWA **Update** prompt if an older shell is
-cached. Node 22.13+ and npm 10+ are required.
+should say Candlelane. The analysis page should show **LEVELS & CALENDAR · V5**.
+Accept the PWA **Update** prompt if an older shell is cached. Node 22.13+ and npm 10+ are required.
 
 Crypto, Gold XAU/USDT and Silver XAG/USDT analysis still uses free public feeds;
 no paid market-data key is required. Metals are explicitly labeled Binance
@@ -37,7 +38,28 @@ quotes. The existing plain-English Overview and indicator calculations remain.
 See [METALS_SETUP.md](METALS_SETUP.md) for data availability and setup details.
 The hosted review server could not retrieve Binance candle history in the last
 feed check, although local history and browser price streaming worked. This
-navigation/branding release does not claim to resolve that hosting limitation.
+chart/calendar release does not claim to resolve that hosting limitation.
+
+## Chart levels and calendar in v5
+
+- Green **S1/S2** support and pink **R1/R2** resistance have price-axis labels,
+  horizontal lines and subtle shaded ranges. Amber **TEST** marks price inside a
+  zone. The selected timeframe determines the levels; no level is invented to
+  fill an empty side. **Zones**, **Fit levels** and reset controls are available.
+- The original event endpoint returned `503 CALENDAR_UNAVAILABLE` when its BLS
+  request failed, which also hid the Fed date. BLS and Federal Reserve calendars
+  now load independently. A source failure uses recent cached dates, then a
+  dated verified backup when available. Backup dates are never labelled live.
+- The free calendar covers selected US jobs, CPI, PPI and Fed decisions for the
+  next 45 days. It shows Pakistan time, official links and source verification
+  status. No API key is needed. A verified backup expires after 14 days and must
+  be refreshed by a maintainer; successful official feeds work beyond that date.
+- Deploy this release to your Vercel project to update your own Vercel domain.
+  Publishing the separate review Site does not deploy your Vercel project.
+
+Validation: TypeScript checks and the chart/calendar regression tests pass. The
+full suite reports 252 passing tests and one existing wallet-alert formatting
+assertion (`$2.00M` expected, unchanged formatter returns `$2M`).
 
 ## Local use
 

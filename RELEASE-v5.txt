@@ -1,0 +1,37 @@
+Candlelane v5 — Levels & Calendar
+Version: 0.5.0
+Released: 3 December 2026
+Source commit: 90fcd1e029fab0988ef5a45d44ba1ee3798298cc
+
+Open this exact folder, then run npm ci and npm run dev (Node 22.13+).
+The analysis page identifies this release as LEVELS & CALENDAR · V5.
+Accept the PWA Update prompt if the previous shell is cached.
+
+CHANGES
+- Each chart interval draws green support, pink resistance and an amber active
+  zone, with horizontal price lines, axis labels and subtle range shading.
+- Zones and Fit levels controls keep the chart readable; levels use the selected
+  timeframe. Missing confirmed levels are explained instead of fabricated.
+- The old BLS-dependent event endpoint returned 503 when its provider request
+  failed. BLS and Fed calendars now load independently, with dated cached or
+  verified backup schedules when available. Each source's state is visible.
+- Selected jobs, CPI, PPI and Fed events show Pakistan times and official links.
+- The checked-in backup was verified on 3 December and expires after 14 days.
+  Live official feeds continue independently; backups require reverification.
+- Existing navigation, Candlelane branding, planning data and free crypto/metals
+  feed configuration are preserved. No paid API key is needed for analysis.
+
+DEPLOYMENT
+This ZIP contains source, not a node_modules folder or generated build output.
+Deploy its contents to your Vercel project and keep your own runtime variables.
+The separately published review Site does not update pilotspot.vercel.app.
+The .openai hosting identity and secret environment files are excluded.
+Read README.md, TECHNICAL_ANALYSIS.md and METALS_SETUP.md for details.
+
+VALIDATION
+Production build and both TypeScript configurations pass. Changed TypeScript
+files pass ESLint. The full suite reports 252 passes and one existing unrelated
+wallet-alert formatting assertion ($2.00M expected, formatter returns $2M).
+Live browser checks covered BTC 15m/1h/4h levels, active-zone labels, display
+controls, calendar dates/source status and a 390px mobile frame without overflow.
+Provider outages and regional restrictions can still affect market history.

@@ -380,3 +380,38 @@
 .ta-plain-overview p { margin-top: .45rem; color: #b6c3d6; font-size: 1rem; line-height: 1.8; }
 .ta-overview-footnote { margin-top: .65rem; color: #8597b0; font-size: .8rem; line-height: 1.6; }
 @media (max-width: 700px) { .ta-overview-heading { flex-wrap: wrap; } .ta-plain-overview { padding: 1rem; } }
+/* Current chart levels are labelled independently of the live-price line. */
+.ta-chart-levels { display: flex; flex-wrap: wrap; gap: .5rem; padding: .75rem .9rem; border-top: 1px solid #273448; background: #111c28; }
+.ta-chart-level { display: grid; grid-template-columns: auto auto; align-items: center; gap: .15rem .5rem; padding: .5rem .7rem; border: 1px solid #355449; border-radius: .45rem; background: #152f28; color: #7ee8c4; font-variant-numeric: tabular-nums; }
+.ta-chart-level b { font-size: .8rem; font-weight: 700; }
+.ta-chart-level strong { font-size: .875rem; font-weight: 600; }
+.ta-chart-level small { grid-column: 1/-1; color: #a8bdba; font-size: .75rem; }
+.ta-chart-level-resistance { background: #33212f; border-color: #603a4b; color: #f69fb8; }
+.ta-chart-level-testing { background: #342b1d; border-color: #665337; color: #ecd08d; }
+.ta-chart-level-empty { align-self: center; max-width: 22rem; color: #95a6bd; font-size: .8rem; line-height: 1.65; }
+.ta-chart-zone-note { margin: 0; padding: .25rem .9rem .8rem; color: #92a5bf; font-size: .75rem; line-height: 1.65; }
+.ta-level-empty { max-width: 24rem; padding: .7rem 0; color: #91a6bf; font-size: .875rem; line-height: 1.75; }
+.ta-calendar-status { display: inline-flex; margin-top: .8rem; padding: .3rem .5rem; border: 1px solid #345345; border-radius: .35rem; background: #183128; color: #8ae1be; font-size: .75rem; font-weight: 600; }
+.ta-calendar-status.is-backup { color: #e2c488; border-color: #685736; background: #302a1f; }
+.ta-event-panel .ta-calendar-notice { padding: .65rem .75rem; border-left: 2px solid #b39b60; background: #2b281e; color: #d7c5a0; font-size: .8rem; line-height: 1.7; }
+.ta-calendar-list { display: grid; margin: 1rem 0; padding: 0; list-style: none; }
+.ta-calendar-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .55rem 1rem; padding: .9rem 0; border-bottom: 1px solid #2b384a; }
+.ta-calendar-list li:first-child { padding-top: .25rem; }
+.ta-calendar-list strong { display: block; color: #e0e9f6; font-size: 1rem; font-weight: 600; line-height: 1.55; }
+.ta-calendar-list span { display: block; margin-top: .25rem; color: #b8c9e0; font-size: .875rem; line-height: 1.6; }
+.ta-calendar-list span b { color: #8aa2be; font-size: .75rem; font-weight: 500; }
+.ta-calendar-list small { display: block; margin-top: .2rem; color: #8ca2bc; font-size: .75rem; line-height: 1.65; }
+.ta-calendar-list a, .ta-calendar-links a { display: inline-flex; align-items: center; gap: .3rem; color: #bfadeb; font-size: .75rem; line-height: 1.6; text-decoration: none; }
+.ta-calendar-list a { align-self: flex-start; min-height: 2rem; }
+.ta-calendar-links { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: .9rem; }
+.ta-calendar-links a { min-height: 2.5rem; font-size: .8rem; }
+.ta-calendar-sources { margin-top: .8rem; color: #9bacbf; font-size: .8rem; }
+.ta-calendar-sources summary { min-height: 2.5rem; display: flex; align-items: center; cursor: pointer; color: #b6c6dc; }
+.ta-calendar-sources summary::before { content: '+'; margin-right: .55rem; }
+.ta-calendar-sources[open] summary::before { content: '−'; }
+.ta-calendar-sources ul { list-style: none; margin: .5rem 0; padding: 0; }
+.ta-calendar-sources li { display: flex; flex-wrap: wrap; gap: .35rem .7rem; padding: .65rem 0; border-bottom: 1px solid #273547; }
+.ta-calendar-sources li b { margin-left: auto; color: #a4b7cf; font-size: .75rem; font-weight: 500; }
+.ta-calendar-sources li small { flex-basis: 100%; font-size: .75rem; line-height: 1.6; }
+.ta-calendar-sources p { margin: .75rem 0; font-size: .75rem; line-height: 1.6; }
+@media (max-width: 47.99rem) { .ta-chart-levels { padding: .65rem; gap: .4rem; } .ta-chart-level { padding: .45rem .55rem; } .ta-chart-zone-note { padding-inline: .65rem; } .ta-chart-toggles { flex-wrap: wrap; } }

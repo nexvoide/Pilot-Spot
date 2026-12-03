@@ -32,34 +32,5 @@ export async function getTechnicalDerivatives(input: string) {
   return result.value;
 }
 
-export interface MarketEvent { id: string; name: string; time: number; source: string; verifiedAt: number }
-export function parseBlsEvents(text: string, now: number): MarketEvent[] {
-  const unfolded = text.replace(/\r?\n[ \t]/g, '');
-  return [...unfolded.matchAll(/BEGIN:VEVENT([\s\S]*?)END:VEVENT/g)].flatMap((match) => {
-    const block = match[1]; const name = block.match(/SUMMARY:(.*)/)?.[1]?.trim();
-    const start = block.match(/DTSTART(?:;[^:]*)?:(\d{8})T(\d{6})(Z?)/);
-    if (!name || !start || !/Employment Situation|Consumer Price Index|Producer Price Index/i.test(name)) return [];
-    const d = start[1]; const t = start[2];
-    // BLS publishes Eastern-time releases; DST in New York is resolved by Intl, rather than a fixed UTC offset.
-    let time = Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +t.slice(0, 2), +t.slice(2, 4), +t.slice(4, 6));
-    if (!start[3]) {
-      const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'longOffset' }).formatToParts(time);
-      const offset = parts.find((p) => p.type === 'timeZoneName')?.value.match(/GMT([+-])(\d{2}):(\d{2})/);
-      if (!offset) return [];
-      time -= (offset[1] === '-' ? -1 : 1) * (+offset[2] * 60 + +offset[3]) * 60000;
-    }
-    return time > now && time < now + 45 * 86400000 ? [{ id: `bls-${time}`, name, time, source: 'https://www.bls.gov/schedule/news_release/bls.ics', verifiedAt: now }] : [];
-  }).sort((a, b) => a.time - b.time);
-}
-export async function getTechnicalEvents() {
-  const result = await cache.getOrLoad('economic-events', 1800000, async () => {
-    const response = await fetch('https://www.bls.gov/schedule/news_release/bls.ics', { signal: AbortSignal.timeout(7000) });
-    if (!response.ok) throw new ApiError('The official event calendar is temporarily unavailable.', 503, 'CALENDAR_UNAVAILABLE');
-    const now = Date.now(); const events = parseBlsEvents(await response.text(), now);
-    // The December 2026 Fed date is independently verified against its official calendar. It expires automatically.
-    const fomc = Date.parse('2026-12-09T19:00:00Z');
-    if (fomc > now && fomc < now + 45 * 86400000) events.push({ id: 'fomc-2026-12-09', name: 'Federal Reserve rate decision', time: fomc, source: 'https://www.federalreserve.gov/newsevents/2026-december.htm', verifiedAt: Date.parse('2026-12-02T00:00:00Z') });
-    return { events: events.sort((a, b) => a.time - b.time), asOf: now, coverage: 'BLS jobs / inflation releases; verified December 2026 FOMC decision' };
-  });
-  return result.value;
-}
+export { getTechnicalEvents, parseBlsEvents } from './event-calendar.js';
+export type { MarketEvent } from '../shared/market-calendar.js';

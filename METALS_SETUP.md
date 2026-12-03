@@ -20,7 +20,7 @@ PAXG and XAUT remain separate crypto instruments.
 ## Run locally
 
 Use Node 22.13+ and npm 10+. Extract into the new
-`Candlelane-Workspace-v4` folder. Stop the old app server first.
+`Candlelane-Levels-Calendar-v5` folder. Stop the old app server first.
 
 ```sh
 npm ci
@@ -28,7 +28,7 @@ npm run dev
 ```
 
 Open the printed Vite address, choose **Technical Analysis**, then **Gold** or
-**Silver**. The release label reads **MARKET WORKSPACE · V4**. A direct route
+**Silver**. The release label reads **LEVELS & CALENDAR · V5**. A direct route
 is `/technical-analysis?symbol=XAUUSDT&interval=15m`. No `.env.local` is required
 for these market feeds. Accept the PWA **Update** prompt if an older shell is cached.
 

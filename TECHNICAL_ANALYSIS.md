@@ -1,4 +1,4 @@
-# Candlelane technical analysis — v4
+# Candlelane technical analysis — v5
 
 Open **Trading**, then **Technical analysis**, in the main navigation, or `/technical-analysis`.
 The page defaults to ZEC/USDT. Search a listed coin, Gold or Silver; selecting
@@ -13,14 +13,16 @@ These contract prices can differ from a forex broker's XAU/USD/XAG/USD spot feed
 - 5m, 15m, 1h, 4h and daily views with independent completed-candle assessments.
 - EMA 9/20/50/200, Wilder RSI/ATR/ADX, MACD 12/26/9, directional indicators,
   Bollinger Bands 20/2, stochastic %K, MFI, UTC session VWAP and relative volume.
-- Confirmed swing zones and labeled dynamic EMA references.
+- Confirmed swing zones and labeled dynamic EMA references, with S1/S2 and
+  R1/R2 price lines, shaded ranges, an active TEST zone and a Fit levels control.
 - A compact **Overview** paragraph for readers unfamiliar with chart analysis.
 - Aggressor trades, optional funding/open interest and external liquidation links.
 - BTC context for crypto, and explicit contract/source context for metals.
 - Conditional price planning with quantity, entry, invalidation, resistance,
   notional exposure, estimated price loss before costs and reward/risk.
-- Selected official BLS events and the verified December 2026 FOMC date in
-  Pakistan time. This is not a complete news/calendar service.
+- Independent free official BLS and Fed calendars, recent cached schedules and
+  expiring verified backup dates, with source status and Pakistan time. This is
+  not a complete news/calendar service.
 - A guide and browser-local signal journal with CSV export.
 - Responsive controls, keyboard search and visible feed age.
 
@@ -76,6 +78,49 @@ mean, and at least 1.5:1 theoretical reward/risk. A covered nearby high-impact
 event prompts reassessment. No orders are placed. Metals exposure is not required
 margin; leverage, liquidation, funding costs, fees and slippage are not modeled.
 
+## Chart levels
+
+Each selected interval uses its own completed-candle swing zones and EMA
+references. At the current quote, ranges wholly below price are support and
+ranges wholly above it are resistance. A range containing price is being tested.
+The chart shows the nearest two eligible levels on each side and at most one
+active range. Price labels and horizontal lines extend across the main pane;
+subtle shading shows the actual range. S1/R1 and TEST receive a stronger line.
+Solid lines represent at least two confirmed swing tests, dashed lines a single
+confirmed swing and dotted lines an EMA reference. These counts are evidence,
+not reliability estimates. There may be no confirmed level on one side of a new
+high or low; the chart and details then explain the missing reference.
+
+The **Zones** toggle hides both shading and price lines. **Fit levels** includes
+the nearest S1/R1 and active range in the automatic price scale. Manual zoom and
+pan remain available; reset restores the initial view. Chart lines and the
+levels list use the same current quote to classify ranges.
+
+## Event calendar reliability
+
+`/api/technical/events` combines BLS jobs/CPI/PPI and Federal Reserve decision
+calendars independently over the next 45 days. The former implementation made
+the Fed entry depend on a successful BLS request, so BLS non-2xx responses
+produced a 503 for the entire calendar. The new service preserves other sources
+when one fails. Each anonymous request has a 12-second timeout and rejects
+redirects. No paid provider or API key is required.
+
+A last successful source result is retained in memory for up to 24 hours. If
+none is available, a source can use the manually verified schedule in
+`server/calendar/verified-schedule.ts` for up to 14 days after its verification
+timestamp. Its dates and official links were checked on 3 December 2026. It
+expires deliberately; maintainers must reverify and update it rather than
+pretend an old schedule is live. Serverless instance recycling can discard the
+in-memory cache, while the checked-in backup remains available until expiry.
+Successful combined responses cache for 30 minutes; degraded responses retry
+after five minutes. Concurrent requests share a pending load.
+
+Every event includes its provenance and original verification time. The UI
+lists upcoming dates in Asia/Karachi, official links and per-source status.
+A missing future Fed monthly page makes coverage partial without suppressing
+current dates. No available dates does not imply no event risk. Selected events
+within 90 minutes remain an event-risk warning in the planning panel.
+
 ## Overview wording
 
 `overview.ts` converts the current assessments into short English sentences.
@@ -105,10 +150,14 @@ on all five timeframes. Public provider availability remains outside the app.
 The existing full suite has an unrelated wallet-alert formatting assertion:
 `server/wallet-alerts.test.ts` expects `$2.00M` while its unchanged formatter
 returns `$2M` on this runtime. Wallet-alert behavior is outside this update.
-Final full-suite result: 236 passed, one existing formatting assertion failed.
-Desktop checks covered Gold/Silver feeds, search, timeframe switches, crypto
-switching and changing Overview text. A 390px mobile frame had no horizontal
-overflow, and the paragraph remained readable.
+Version 5 full-suite result: 252 passed, one existing formatting assertion failed.
+Desktop version 5 checks covered live BTC chart levels, 15m/1h/4h switching,
+Zones and Fit levels controls, active-zone labels and calendar source metadata.
+Earlier release checks covered Gold/Silver feeds, search and the Overview.
+Calendar regressions cover independent failures, cached provenance, snapshot
+expiry, valid empty calendars and redirect/HTML-response rejection.
+A 390px mobile frame kept chart controls and calendar text usable with no
+horizontal overflow (375px content width including the scrollbar).
 
 The Binance clients retain the native global fetch receiver, as required by
 Worker hosting. Regression checks use a receiver-sensitive fetch implementation
