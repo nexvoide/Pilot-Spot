@@ -1,0 +1,17 @@
+{
+  "product": "Candlelane",
+  "version": "0.7.0",
+  "heading": "Where is pressure shifting?",
+  "source_commit": "fbaf92a0d0e4042222ea78d232f013e12aad80a5",
+  "catalogue_assets": 38,
+  "max_simultaneous_watchlist": 18,
+  "categories": [
+    "Stocks",
+    "Bonds",
+    "Forex",
+    "Commodities",
+    "Cryptocurrency"
+  ],
+  "recorded_swap_pools": 3,
+  "verification": "Production build passed; 280 tests passed with one pre-existing wallet-alert formatting assertion. Desktop and 390px/320px browser layouts checked; recorded RPC swaps, replay and pressure-route filtering verified."
+}

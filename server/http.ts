@@ -12,6 +12,8 @@ import { getWalletDetails, getWalletExtras, getWalletWinRates } from './wallet-d
 import { handleWalletManager } from './wallet-manager.js';
 import { getTechnicalTrades, getTechnicalDerivatives, getTechnicalEvents } from './technical-market.js';
 import { MetalsDataService, metalFeedStatus } from './metals-data.js';
+import { getCapitalFlowSnapshot, getCapitalWallet, getCapitalInstitution } from './capital-flow.js';
+import { getRecordedSwaps } from './onchain-flow.js';
 
 const service = new MarketDataService();
 const metals = new MetalsDataService();
@@ -62,6 +64,10 @@ export async function handleApiRequest(
 }
 
 async function route(url: URL): Promise<unknown> {
+  if (url.pathname === '/api/capital-flow/swaps') return getRecordedSwaps();
+  if (url.pathname === '/api/capital-flow/snapshot') return getCapitalFlowSnapshot(url.searchParams.get('markets'));
+  if (url.pathname === '/api/capital-flow/wallet') return getCapitalWallet(url.searchParams.get('address') ?? '');
+  if (url.pathname === '/api/capital-flow/institution') return getCapitalInstitution(url.searchParams.get('cik') ?? '1067983');
   if (url.pathname === '/api/technical/metals/status') return metalFeedStatus();
   if (url.pathname === '/api/technical/metals/candles') return metals.getCandles(url.searchParams.get('symbol') ?? '', url.searchParams.get('interval') ?? '15m');
   if (url.pathname === '/api/technical/metals/quote') return metals.getQuote(url.searchParams.get('symbol') ?? '');

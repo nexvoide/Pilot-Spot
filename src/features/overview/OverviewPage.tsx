@@ -3,7 +3,7 @@ import { brand } from '@/lib/brand';
 import { AppIcon, type AppIconName } from '@/components/layout/AppIcon';
 import './overview.css';
 const research: { name: string; description: string; to: string; icon: AppIconName }[] = [
-  { name: 'World economy', description: 'See the economic backdrop behind market moves.', to: '/world-economy', icon: 'economy' },
+  { name: 'Capital flow', description: 'Explore five markets, recorded conversions and evidence behind pressure routes.', to: '/world-economy', icon: 'economy' },
   { name: 'Crypto news', description: 'Catch up on the stories moving the market.', to: '/news', icon: 'news' },
   { name: 'Whale tracking', description: 'Explore positions from public whale wallets.', to: '/wallet-tracking', icon: 'wallet' },
 ];

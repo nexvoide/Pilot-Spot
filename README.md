@@ -1,15 +1,21 @@
-# Candlelane — Market workspace v5
+# Candlelane — Market workspace v7
 
 Candlelane brings technical analysis, spot planning and market research into a
-single workspace. Version 5 adds labelled support/resistance lines and shaded
-zones on each chart, plus independent free event feeds with explicit fallback
-status. It retains the Candlelane branding and navigation from version 4.
+single workspace. Version 7 adds a five-market **Capital flow** workspace: 38 supported assets,
+source/destination pressure routes, explicit evidence checks, and recorded Ethereum
+token conversions with transaction proof. Public wallet trails and optional free
+SEC institutional disclosures remain available. The existing technical analysis, support and
+resistance zones, event calendar, spot planner and price-performance explorer remain.
+See [CAPITAL_FLOW.md](CAPITAL_FLOW.md) for sources, setup and data limitations.
+Recorded swaps use free Ethereum public RPC; no exchange account connection or
+private wallet key is requested. These show token amounts at verified pools,
+not a private investor’s complete cash trail.
 
 | Section | Pages |
 | --- | --- |
 | Overview | Product home and workspace shortcuts |
 | Trading | Technical analysis; Spot planner |
-| Research | World economy; Crypto news; Whale tracking |
+| Research | Capital flow (including market performance); Crypto news; Whale tracking |
 | Tools | Average buy; Profit calculator |
 
 Capital controls belong to the **Spot planner** and its plan pages. There is no
@@ -26,10 +32,21 @@ Logo assets and the palette are included under `brand/`.
 
 ## Open this release
 
-Extract into **Candlelane-Levels-Calendar-v5**, stop your older local server, run
+Extract into **Candlelane-Five-Market-Flow-v7**, stop your older local server, run
 `npm ci` then `npm run dev`, and open the printed Vite address. The home page
-should say Candlelane. The analysis page should show **LEVELS & CALENDAR · V5**.
+should say Candlelane. Research → Capital flow should open **Where is pressure shifting?**
+The chart workspace retains its **LEVELS & CALENDAR · V5** label because those
+chart features have not changed in this release.
 Accept the PWA **Update** prompt if an older shell is cached. Node 22.13+ and npm 10+ are required.
+
+The new execution feeds and wallet trails use no paid APIs or API keys. The SEC
+requires the real operator's company/contact as server-only `SEC_USER_AGENT` for
+automated free filings access; without it, the page shows setup and official links.
+The catalogue covers 38 instruments across all five market categories, with up
+to 18 watched at once. Binance spot and Hyperliquid trade.xyz provide the
+execution activity. Stocks, bonds, Forex and commodities use **perpetual derivatives**,
+not underlying ownership. Private cross-broker cash movements cannot be proved
+from this public data. Recorded executions and inferred rotation stay distinct.
 
 Crypto, Gold XAU/USDT and Silver XAG/USDT analysis still uses free public feeds;
 no paid market-data key is required. Metals are explicitly labeled Binance
@@ -85,6 +102,7 @@ Open the local URL printed by Vite. Both `npm run dev` and `npm start` load `.en
 | `VITE_BINANCE_WEBSOCKET_BASE_URL` | Public client-side Binance WebSocket URL. |
 | `FRED_API_KEY` | Server-side FRED API key for daily economy series. |
 | `FINNHUB_API_KEY` | Server-side Finnhub API key for stock and ETF quotes and company values. |
+| `SEC_USER_AGENT` | Optional real company name and contact email for free SEC 13F disclosures. No API key is required. |
 | `WALLET_MANAGER_PIN` | Server-only wallet-manager PIN, 4–32 digits; a long, unique PIN is recommended. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Server-only Upstash Redis REST credentials for the shared wallet list. |
 
