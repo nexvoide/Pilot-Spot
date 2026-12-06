@@ -1,5 +1,16 @@
 # Candlelane — Market workspace v9
 
+## V11: animated flows inside each market
+
+Click any market in the global map to open its asset network. Crypto shows the tracked coins, stocks show equity/index proxies, and commodities/Forex show their tracked contracts. Select an asset to focus its eligible connections and inspect its buy/sell sample; use **All markets** to return. The market is encoded in the URL, for example `/world-economy?market=crypto`, so refresh, sharing and browser back/forward preserve market navigation.
+
+The asset view uses the same 38 subscriptions and five-minute sample as the global view. It adds no paid API or extra streaming subscription. A separate within-market comparison prevents the whole category's net pressure from hiding internal opposing activity. At most six eligible connections are displayed. Cached old observations can label cards but cannot make live arrows.
+
+An arrow such as BTC to ZEC compares overlapping sell-led BTC activity with buy-led ZEC activity. It does **not** identify the same investor, measure a matched transfer or prove institutional rotation. Non-crypto assets remain Hyperliquid/trade.xyz perpetual proxies; their underlying markets may be closed. The bond feed currently tracks TLT only, so that view explicitly shows no within-market comparison.
+
+Look for **FLOW MAP V11** after deploying. This ZIP includes the V10 analysis changes too. The existing review-host restriction on Binance historical REST data remains; it does not supply fabricated candle history or bypass provider restrictions. The asset map's direct public WebSocket feed is independent from that history endpoint. WhatsApp alerts are not part of this update.
+
+
 ## V10: clearer analysis and faster market motion
 
 - A clear **Wait / Buy conditions met / Analysis paused** reading comes before the chart. It describes a conditional spot setup, not an order or profit probability.

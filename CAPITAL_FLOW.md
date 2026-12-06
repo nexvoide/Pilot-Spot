@@ -93,3 +93,12 @@ an older PWA release is cached.
 ### V10 motion and freshness
 
 Motion now defaults to 2×, can switch to 1×, and pauses independently from collection. The canvas retains animation phase through route/focus changes. Trade delivery batches every 500ms, while evidence rules and the five-minute sample remain unchanged. A node border breathes only while its provider connection is open; it does not represent money arriving. Quiet-market explanations include the latest observed timestamp. Sub-minute UI delivery does not imply sub-minute fresh coverage for every market.
+
+
+### V11 asset networks
+
+The global map now drills into an asset network for each market via `?market=crypto|stocks|bonds|forex|commodities`. Category selection keeps the same live feed mounted. Back/forward and the All markets control are supported; returning restores keyboard focus to the market card.
+
+Within-market routes filter the raw activity to the chosen group **before** applying the existing eligibility/ranking rules. A category's aggregate delta is intentionally irrelevant to its internal comparisons. Every endpoint and canvas route key uses the asset ID. At most six routes are drawn; selecting an asset restricts them to its eligible neighbours. Existing thresholds remain: eight trades, 10k gross, a last execution under 60 seconds old, at least 15 seconds of observations, opposing imbalance beyond 20%, and at least 15 seconds of shared observation interval.
+
+Old cached cards do not qualify routes. Missing nodes and zero-distance geometry are ignored. Desktop connections use the open centre of a stable perimeter layout; phone connections use the centre aisle between asset cards. Pause and 1x/2x speed apply to both map levels without changing data collection. TLT alone cannot create a bond self-loop or another invented asset. All amounts remain separate observed notional imbalances, not transferred dollars or proof of an institution's actions.

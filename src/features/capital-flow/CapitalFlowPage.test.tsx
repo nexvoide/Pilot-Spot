@@ -1,10 +1,21 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render as testingRender,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FLOW_MARKETS,
   flowActivity,
   type FlowTrade,
 } from "../../../shared/capital-flow";
+import { MemoryRouter } from "react-router-dom";
+import type { ReactElement } from "react";
+const render = (ui: ReactElement) =>
+  testingRender(ui, {
+    wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter>,
+  });
 import { CapitalFlowPage } from "./CapitalFlowPage";
 import { mapRoutes } from "./MarketFlowMap";
 const fixture = vi.hoisted(() => ({
@@ -24,6 +35,7 @@ vi.mock("./data", () => ({
   },
 }));
 beforeEach(() => {
+  fixture.now = 1806994800000;
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 });
 afterEach(() => {
@@ -74,13 +86,15 @@ describe("one global market map", () => {
       screen.getByRole("button", { name: "Explore Crypto assets" }),
     );
     expect(
-      screen.getByRole("heading", { name: "Crypto · inside the market" }),
+      screen.getByRole("heading", { name: "Inside Crypto" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Strongest selling pressure")).toBeInTheDocument();
-    expect(screen.getByText("Bitcoin")).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Show market connections" }),
-    );
+    expect(
+      screen.getByLabelText("Crypto animated asset network"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Inspect BTC activity" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "All markets" }));
     expect(
       screen.getByRole("heading", { name: "Crypto to Commodities" }),
     ).toBeInTheDocument();
@@ -127,5 +141,129 @@ describe("one global market map", () => {
     expect(
       screen.getByRole("button", { name: "Explore US bonds assets" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("individual market animation", () => {
+  function cryptoPairs() {
+    fixture.trades = [
+      ["btc", "sell"],
+      ["zec", "buy"],
+      ["sol", "sell"],
+      ["sui", "buy"],
+    ].flatMap(([market, side]) =>
+      Array.from({ length: 12 }, (_, i) => ({
+        id: market + i,
+        market,
+        side: side as "buy" | "sell",
+        price: 100,
+        quantity: 20,
+        notional: 2000,
+        time: fixture.now - 50000 + i * 4000,
+      })),
+    );
+  }
+  it("opens an asset network with concurrent crypto connections and an asset filter", () => {
+    cryptoPairs();
+    render(<CapitalFlowPage />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Explore Crypto assets" }),
+    );
+    const graph = screen.getByLabelText("Crypto animated asset network");
+    expect(within(graph).getAllByRole("button")).toHaveLength(12);
+    expect(
+      screen.getByRole("heading", { name: "Inside Crypto" }),
+    ).toHaveFocus();
+    expect(
+      within(screen.getByLabelText("Within-market connections")).getAllByRole(
+        "button",
+      ),
+    ).toHaveLength(4);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Inspect SUI activity" }),
+    );
+    expect(
+      within(screen.getByLabelText("Within-market connections")).getAllByRole(
+        "button",
+      ),
+    ).toHaveLength(2);
+    expect(
+      screen.getByRole("heading", { name: "SUI · Sui" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Buy-initiated value")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show all asset connections" }),
+    );
+    expect(
+      within(screen.getByLabelText("Within-market connections")).getAllByRole(
+        "button",
+      ),
+    ).toHaveLength(4);
+    expect(fixture.selected).toEqual(FLOW_MARKETS.map((m) => m.id));
+  });
+  it("switches between market networks and handles TLT-only bonds honestly", () => {
+    render(<CapitalFlowPage />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Explore Crypto assets" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Commodities" }));
+    expect(
+      screen.getByRole("heading", { name: "Inside Commodities" }),
+    ).toBeInTheDocument();
+    expect(
+      within(
+        screen.getByLabelText("Commodities animated asset network"),
+      ).getAllByRole("button"),
+    ).toHaveLength(6);
+    fireEvent.click(screen.getByRole("button", { name: "US bonds" }));
+    expect(
+      screen.getByText("No within-market comparison available"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Within-market connections"),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "All markets" }));
+    expect(screen.getByLabelText("Five-market flow map")).toBeInTheDocument();
+  });
+  it("removes an intra-market route when its sample becomes stale while motion is paused", () => {
+    cryptoPairs();
+    const view = render(<CapitalFlowPage />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Explore Crypto assets" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Pause motion" }));
+    const oldTime = fixture.now;
+    fixture.now += 61000;
+    view.rerender(<CapitalFlowPage />);
+    expect(
+      screen.queryByLabelText("Within-market connections"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Inspect BTC activity" }),
+    ).toHaveTextContent("Earlier sample");
+    expect(
+      screen.getByRole("button", { name: "Resume motion" }),
+    ).toBeInTheDocument();
+    fixture.now = oldTime;
+  });
+  it("opens a shared market URL and falls back safely for an unknown market", () => {
+    const view = testingRender(
+      <MemoryRouter initialEntries={["/world-economy?market=forex"]}>
+        <CapitalFlowPage />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Inside Forex" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Inspect USD/JPY activity" }),
+    ).toBeInTheDocument();
+    view.unmount();
+    testingRender(
+      <MemoryRouter initialEntries={["/world-economy?market=unknown"]}>
+        <CapitalFlowPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByLabelText("Five-market flow map")).toBeInTheDocument();
   });
 });

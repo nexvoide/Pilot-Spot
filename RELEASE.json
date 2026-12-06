@@ -1,22 +1,31 @@
 {
   "product": "Candlelane",
-  "version": "0.10.0",
-  "source_commit": "ae463a4bc6e60fa2319122831c2185d08ed7baf4",
-  "features": [
-    "Clear conditional Buy / Wait readings",
-    "Plain-English checks and price zones",
-    "Closed-candle trendlines on every supported timeframe",
-    "Official project news and fundamental context",
-    "Dated US Treasury yields for metals",
-    "2x motion and 500ms observed-trade delivery"
+  "version": "0.11.0",
+  "source_commit": "bf9ff1a69f6227c60c2c7ecf3d8a8bd0b0e61916",
+  "feature": "Individual market asset-flow maps",
+  "routes": [
+    "/world-economy",
+    "/world-economy?market=crypto",
+    "/world-economy?market=stocks",
+    "/world-economy?market=commodities",
+    "/world-economy?market=forex",
+    "/world-economy?market=bonds"
   ],
-  "fundamental_coverage": "Verified project profiles: BTC, ETH, SOL, ZEC. Gold/Silver macro context. Other assets retain technical analysis and disclose limited project coverage.",
-  "data_limits": "Partial venue sample, derivative proxies outside crypto, TLT only for bonds. Estimated pressure is not proof of an institution moving funds between markets. Free sources can be delayed or unavailable.",
-  "validation": {
-    "focused_tests": "51 passed in final source workflow; build passed",
-    "full_suite": "300 passed, 1 pre-existing wallet-alert format assertion failed ($2M versus $2.00M)",
-    "browser": "Live local UI: ZEC news, Gold/Silver context, 1h/4h charts, trendlines, motion 1x/2x and pause/resume, 390px/320px widths; narrow-screen overflow repaired.",
-    "hosted": "V10 publication succeeded and rendered the new UI. Binance historical REST requests from the review Worker return provider location restriction (451 primary, 403 fallback); technical setup guidance correctly remains paused there. Official Zcash news worked locally; the hosted publisher fetch was unavailable. The live WebSocket flow map remains separately observable. The user Vercel deployment is not updated or verified by this review deployment."
+  "instructions": "Click a global market card, then an asset to focus its eligible connections. Use All markets to return. Deploy this ZIP to update your own Vercel site; the ChatGPT review Site is separate. Look for FLOW MAP V11 and accept the PWA Update prompt if shown.",
+  "coverage": {
+    "crypto": "12 Binance spot assets",
+    "stocks": "16 trade.xyz equity/index perpetual proxies",
+    "commodities": "6 trade.xyz metal/energy perpetual proxies",
+    "forex": "3 currency-pair perpetual proxies",
+    "bonds": "TLT only; no within-market comparison can be drawn"
   },
-  "deployment": "Review Site publication is separate from your Vercel website. Deploy this source ZIP to update your own site; accept the PWA Update prompt."
+  "data_limits": "Arrows compare concurrent opposing pressure in overlapping public trade samples, not the same investor, a matched cash transfer, or verified institutional flows. Old/missing samples never create arrows. Non-crypto underlying markets may be closed while derivative trading continues.",
+  "validation": {
+    "focused": "32 capital-flow checks passed in the final source workflow",
+    "build": "Production TypeScript, Vite and Worker build passed",
+    "full_suite": "317 passed, one pre-existing wallet-alert formatting assertion failed ($2M versus $2.00M)",
+    "browser": "Live local Crypto connections and asset inspection, Stocks network, TLT-only state, all-market navigation; 16 desktop stock nodes had no overlaps; Crypto/Stocks fit 390px and 320px views without horizontal overflow."
+  },
+  "existing_hosting_limit": "Binance historical REST requests are rejected from the review Worker hosting location; the separate technical-analysis page pauses guidance there. V11 does not bypass this restriction. The flow map uses independent direct public WebSocket streams. Your Vercel deployment is not updated automatically.",
+  "whatsapp": "No WhatsApp alerts were added; that work was deferred."
 }
