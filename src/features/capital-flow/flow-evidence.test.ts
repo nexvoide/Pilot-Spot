@@ -44,9 +44,7 @@ describe("five-market evidence boundaries", () => {
     expect(() => parseFlowWatchlist("https://bad.example")).toThrow();
     expect(() =>
       parseFlowWatchlist(
-        FLOW_MARKETS.slice(0, 19)
-          .map((m) => m.id)
-          .join(","),
+        [...FLOW_MARKETS, { id: "unknown" }].map((m) => m.id).join(","),
       ),
     ).toThrow();
     expect(parseFlowWatchlist("eur,eur,jpy")).toEqual(["eur", "jpy"]);
@@ -103,7 +101,7 @@ describe("five-market evidence boundaries", () => {
       time: now - 50000,
     };
     const merged = mergeFlowTrades([], [...busy, quiet], now);
-    expect(merged.filter((t) => t.market === "btc")).toHaveLength(2000);
+    expect(merged.filter((t) => t.market === "btc")).toHaveLength(900);
     expect(merged.find((t) => t.id === "eur")).toEqual(quiet);
   });
 });

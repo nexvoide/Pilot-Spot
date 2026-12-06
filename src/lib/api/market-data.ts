@@ -61,6 +61,9 @@ const ticker24HourResponseSchema = z.object({
   lastPrice: z.string().regex(/^\d+(?:\.\d+)?$/),
   lowPrice: z.string().regex(/^\d+(?:\.\d+)?$/),
   priceChangePercent: z.string(),
+  quoteVolume: z.string().regex(/^\d+(?:\.\d+)?$/).optional(),
+  count: z.number().int().nonnegative().optional(),
+  closeTime: z.number().finite().optional(),
   symbol: z.string().min(1),
 });
 
@@ -69,6 +72,9 @@ export interface MarketTicker {
   lowPrice: number;
   price: number;
   priceChangePercent: number;
+  quoteVolume?: number;
+  tradeCount?: number;
+  sourceTime?: number;
   symbol: string;
 }
 
@@ -147,7 +153,8 @@ export async function fetchMarketTicker(symbol: string): Promise<MarketTicker> {
     throw new Error('Market-data service returned invalid ticker values.');
   }
 
-  return { highPrice, lowPrice, price, priceChangePercent, symbol: parsed.data.symbol };
+  const quoteVolume = parsed.data.quoteVolume === undefined ? undefined : Number(parsed.data.quoteVolume);
+  return { highPrice, lowPrice, price, priceChangePercent, symbol: parsed.data.symbol, ...(quoteVolume !== undefined && Number.isFinite(quoteVolume) ? { quoteVolume } : {}), tradeCount: parsed.data.count, sourceTime: parsed.data.closeTime };
 }
 
 async function requestJson(

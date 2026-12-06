@@ -23,6 +23,7 @@ async function cached<T>(
   key: string,
   ttl: number,
   load: () => Promise<T>,
+  expiry?: (value: T) => number,
 ): Promise<T> {
   const hit = cache.get(key);
   if (hit && hit.until > Date.now()) return hit.value as T;
@@ -30,7 +31,7 @@ async function cached<T>(
   const work = load()
     .then((value) => {
       if (cache.size >= 64) cache.delete(cache.keys().next().value!);
-      cache.set(key, { until: Date.now() + ttl, value });
+      cache.set(key, { until: Date.now() + (expiry?.(value) ?? ttl), value });
       return value;
     })
     .finally(() => pending.delete(key));
@@ -48,7 +49,7 @@ export async function boundedFetch(
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok || response.status >= 300)
-    throw new Error("Source temporarily unavailable.");
+    throw new Error(`Source HTTP ${response.status}.`);
   const declared = Number(response.headers.get("content-length"));
   if (declared > maxBytes) {
     await response.body?.cancel();
@@ -117,23 +118,45 @@ export function getCapitalFlowSnapshot(
     ids = parseFlowWatchlist(selection);
   } catch {
     throw new ApiError(
-      "Choose 1–18 supported watchlist assets.",
+      "Choose 1–38 supported watchlist assets.",
       400,
       "INVALID_FLOW_MARKETS",
     );
   }
   const markets = ids.map((id) => FLOW_MARKETS.find((m) => m.id === id)!);
-  return cached("snapshot:" + [...ids].sort().join(","), 30000, async () => {
-    const asOf = Date.now();
-    const results: {
-      trades: CapitalSnapshot["trades"];
-      health: FlowSourceHealth;
-    }[] = [];
-    for (let offset = 0; offset < markets.length; offset += 8) {
-      results.push(
-        ...(await Promise.all(
-          markets.slice(offset, offset + 8).map((market) =>
-            cached("flow-market:" + market.id, 45000, async () => {
+  return cached(
+    "snapshot:" + [...ids].sort().join(","),
+    30000,
+    async () => {
+      const asOf = Date.now();
+      const deadline = asOf + 10000;
+      type Sample = {
+        trades: CapitalSnapshot["trades"];
+        health: FlowSourceHealth;
+      };
+      const results = new Array<Sample>(markets.length);
+      let next = 0;
+      async function worker() {
+        while (next < markets.length) {
+          const index = next++;
+          const market = markets[index];
+          if (Date.now() >= deadline) {
+            results[index] = {
+              trades: [],
+              health: {
+                market: market.id,
+                ok: false,
+                checkedAt: Date.now(),
+                message:
+                  "Initial execution sample skipped after the bootstrap time budget; browser streaming is independent.",
+              },
+            };
+            continue;
+          }
+          results[index] = await cached(
+            "flow-market:" + market.id,
+            45000,
+            async (): Promise<Sample> => {
               try {
                 const rows =
                   market.venue === "binance"
@@ -141,13 +164,25 @@ export function getCapitalFlowSnapshot(
                     : await hl({ type: "recentTrades", coin: market.symbol });
                 if (!Array.isArray(rows))
                   throw new Error("Unexpected executions response.");
-                const trades = rows
-                  .map((row) =>
+                const unique = new Map<
+                  string,
+                  CapitalSnapshot["trades"][number]
+                >();
+                for (const row of rows) {
+                  const trade =
                     market.venue === "binance"
                       ? binanceFlowTrade(row, market)
-                      : hyperliquidFlowTrade(row, market),
+                      : hyperliquidFlowTrade(row, market);
+                  if (
+                    trade &&
+                    (!unique.has(trade.id) ||
+                      unique.get(trade.id)!.time < trade.time)
                   )
-                  .filter((t) => t !== null);
+                    unique.set(trade.id, trade);
+                }
+                const trades = [...unique.values()]
+                  .sort((a, b) => b.time - a.time || a.id.localeCompare(b.id))
+                  .slice(0, 200);
                 return {
                   trades,
                   health: {
@@ -168,71 +203,76 @@ export function getCapitalFlowSnapshot(
                   },
                 };
               }
-            }),
-          ),
-        )),
+            },
+            (sample) => (sample.health.ok ? 45000 : 5000),
+          );
+        }
+      }
+      await Promise.all(
+        Array.from({ length: Math.min(6, markets.length) }, () => worker()),
       );
-    }
-    const trades = results.flatMap((r) => r.trades);
-    const quotes: FlowQuote[] = [];
-    try {
-      const metadata = await cached("flow-xyz-metadata", 60000, async () => ({
-        value: await hl({ type: "metaAndAssetCtxs", dex: "xyz" }),
-        asOf: Date.now(),
-      }));
-      const value = metadata.value;
-      if (
-        Array.isArray(value) &&
-        Array.isArray(value[0]?.universe) &&
-        Array.isArray(value[1])
-      )
-        value[0].universe.forEach(
-          (item: { name?: string; isDelisted?: boolean }, index: number) => {
-            const market = markets.find((m) => m.symbol === item.name);
-            const context = value[1][index];
-            const price = Number(context?.markPx);
-            const prior = Number(context?.prevDayPx);
-            if (
-              market &&
-              !item.isDelisted &&
-              Number.isFinite(price) &&
-              price > 0
-            )
-              quotes.push({
-                market: market.id,
-                price,
-                change24h:
-                  Number.isFinite(prior) && prior > 0
-                    ? (price / prior - 1) * 100
-                    : null,
-                asOf: metadata.asOf,
-              });
-          },
-        );
-    } catch {
-      /* Reference metadata is independent of execution evidence. */
-    }
-    for (const market of markets.filter((m) => m.venue === "binance")) {
-      const last = trades
-        .filter((t) => t.market === market.id)
-        .sort((a, b) => b.time - a.time)[0];
-      if (last)
-        quotes.push({
-          market: market.id,
-          price: last.price,
-          change24h: null,
-          asOf: last.time,
-        });
-    }
-    return {
-      asOf,
-      trades,
-      quotes,
-      sources: results.map((r) => r.health),
-      coverage:
-        "Selected watchlist only. Latest execution samples followed by browser streams; startup, outages and bounded buffers leave gaps. Non-crypto categories use derivative proxies, not consolidated underlying market flows.",
-    };
-  });
+      const trades = results.flatMap((r) => r.trades);
+      const quotes: FlowQuote[] = [];
+      try {
+        const metadata = await cached("flow-xyz-metadata", 60000, async () => ({
+          value: await hl({ type: "metaAndAssetCtxs", dex: "xyz" }),
+          asOf: Date.now(),
+        }));
+        const value = metadata.value;
+        if (
+          Array.isArray(value) &&
+          Array.isArray(value[0]?.universe) &&
+          Array.isArray(value[1])
+        )
+          value[0].universe.forEach(
+            (item: { name?: string; isDelisted?: boolean }, index: number) => {
+              const market = markets.find((m) => m.symbol === item.name);
+              const context = value[1][index];
+              const price = Number(context?.markPx);
+              const prior = Number(context?.prevDayPx);
+              if (
+                market &&
+                !item.isDelisted &&
+                Number.isFinite(price) &&
+                price > 0
+              )
+                quotes.push({
+                  market: market.id,
+                  price,
+                  change24h:
+                    Number.isFinite(prior) && prior > 0
+                      ? (price / prior - 1) * 100
+                      : null,
+                  asOf: metadata.asOf,
+                });
+            },
+          );
+      } catch {
+        /* Reference metadata is independent of execution evidence. */
+      }
+      for (const market of markets.filter((m) => m.venue === "binance")) {
+        const last = trades
+          .filter((t) => t.market === market.id)
+          .sort((a, b) => b.time - a.time)[0];
+        if (last)
+          quotes.push({
+            market: market.id,
+            price: last.price,
+            change24h: null,
+            asOf: last.time,
+          });
+      }
+      return {
+        asOf,
+        trades,
+        quotes,
+        sources: results.map((r) => r.health),
+        coverage:
+          "Monitored watchlist only. Bounded initial execution samples followed by browser streams; startup, outages, the bootstrap time budget and bounded buffers leave partial windows. Non-crypto categories use derivative proxies, not consolidated underlying market flows.",
+      };
+    },
+    (value) => (value.sources.every((source) => source.ok) ? 30000 : 5000),
+  );
 }
 
 export function getCapitalWallet(address: string): Promise<WalletTrail> {

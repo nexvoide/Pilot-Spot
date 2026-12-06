@@ -8,11 +8,11 @@ export interface NavigationGroup {
 /** Add future trading workspaces here; only available features appear in the navigation. */
 export const navigationGroups: NavigationGroup[] = [
   { id: 'trading', label: 'Trading', description: 'Your trading workspace', links: [
-    { label: 'Technical analysis', description: 'Charts, trend direction and key levels', to: '/technical-analysis', icon: 'analysis' },
+    { label: 'Market analysis', description: 'Charts, clear signals, fundamentals and news', to: '/technical-analysis', icon: 'analysis' },
     { label: 'Spot planner', description: 'Buying ladders, targets and capital settings', to: '/coins', icon: 'spot' },
   ] },
   { id: 'research', label: 'Research', description: 'Understand the wider market', links: [
-    { label: 'Capital flow', description: 'Live activity, public wallet trails and disclosures', to: '/world-economy', icon: 'economy' },
+    { label: 'Market flow', description: 'One animated map of five markets and their leading assets', to: '/world-economy', icon: 'economy' },
     { label: 'Crypto news', description: 'Read the latest market headlines', to: '/news', icon: 'news' },
     { label: 'Whale tracking', description: 'Follow public wallet positions', to: '/wallet-tracking', icon: 'wallet' },
   ] },
@@ -29,7 +29,7 @@ export function activeNavigationGroup(pathname: string) {
 }
 export function pageName(pathname: string) {
   if (pathname === '/') return 'Overview';
-  if (pathname.startsWith('/capital-flow')) return 'Capital flow';
+  if (pathname.startsWith('/capital-flow')) return 'Market flow';
   if (pathname === '/setup-capital' || pathname === '/settings') return 'Spot capital settings';
   if (pathname.startsWith('/analysis')) return 'Spot plan';
   return navigationGroups.flatMap((g) => g.links).find((l) => pathname.startsWith(l.to))?.label ?? 'Market workspace';

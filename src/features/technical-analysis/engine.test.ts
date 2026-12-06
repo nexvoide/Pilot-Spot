@@ -59,3 +59,36 @@ describe('technical dashboard market calculations', () => {
     expect(studyMarket(sessionGap, '15m', NOW + 2000000, { sessionBars: true, volumeAvailable: false }).fresh).toBe(false);
   });
 });
+
+describe('clear buy conditions', () => {
+  function setup() {
+    const seed = studyMarket(candles(), '15m', NOW);
+    const rising = { ...seed, score: 50, bias: 'bullish' as const, close: 100, ema20: 99, rsi: 60, relativeVolume: 1.3,
+      candles: [...seed.candles.slice(0, -1), { ...seed.candles.at(-1)!, open: 99, close: 100 }],
+      zones: [{ price: 95, low: 94, high: 96, touches: 3, kind: 'support' as const, source: 'Three past price turns' }, { price: 111, low: 110, high: 112, touches: 2, kind: 'resistance' as const, source: 'Two past price turns' }] };
+    return { '15m': rising, '1h': { ...rising }, '4h': { ...rising } };
+  }
+  it('requires a positive bigger trend instead of allowing neutral 4H readings', () => {
+    const studies = setup();
+    expect(buildTradePlan(studies, 100, true).status).toBe('aligned');
+    studies['4h'].score = 0;
+    const plan = buildTradePlan(studies, 100, true);
+    expect(plan.status).not.toBe('aligned'); expect(plan.title).toMatch(/Wait/);
+    expect(plan.checks.every((c) => !!c.detail)).toBe(true);
+  });
+  it('does not count heavy selling volume as a return of buyers', () => {
+    const studies = setup();
+    studies['15m'].candles = [...studies['15m'].candles.slice(0, -1), { ...studies['15m'].candles.at(-1)!, open: 101 }];
+    const plan = buildTradePlan(studies, 100, true);
+    expect(plan.checks.find((c) => /trading activity/.test(c.label))?.passed).toBe(false);
+    expect(plan.status).not.toBe('aligned');
+  });
+  it('keeps a poor reward-to-risk setup in wait even if the other checks pass', () => {
+    const studies = setup();
+    studies['4h'].zones = [{ price: 99, low: 98, high: 99.8, touches: 3, kind: 'support', source: 'Past turns' }];
+    studies['1h'].zones = [{ price: 100.2, low: 100.1, high: 100.3, touches: 2, kind: 'resistance', source: 'Past turns' }];
+    const plan = buildTradePlan(studies, 100, true);
+    expect(plan.rewardRisk).toBeLessThan(1.5); expect(plan.status).not.toBe('aligned');
+    expect(plan.title).toMatch(/no confirmed buy/);
+  });
+});

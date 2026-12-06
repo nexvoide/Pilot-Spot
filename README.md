@@ -1,82 +1,53 @@
-# Candlelane — Market workspace v7
+# Candlelane — Market workspace v9
 
-Candlelane brings technical analysis, spot planning and market research into a
-single workspace. Version 7 adds a five-market **Capital flow** workspace: 38 supported assets,
-source/destination pressure routes, explicit evidence checks, and recorded Ethereum
-token conversions with transaction proof. Public wallet trails and optional free
-SEC institutional disclosures remain available. The existing technical analysis, support and
-resistance zones, event calendar, spot planner and price-performance explorer remain.
-See [CAPITAL_FLOW.md](CAPITAL_FLOW.md) for sources, setup and data limitations.
-Recorded swaps use free Ethereum public RPC; no exchange account connection or
-private wallet key is requested. These show token amounts at verified pools,
-not a private investor’s complete cash trail.
+## V10: clearer analysis and faster market motion
 
-| Section | Pages |
-| --- | --- |
-| Overview | Product home and workspace shortcuts |
-| Trading | Technical analysis; Spot planner |
-| Research | Capital flow (including market performance); Crypto news; Whale tracking |
-| Tools | Average buy; Profit calculator |
+- A clear **Wait / Buy conditions met / Analysis paused** reading comes before the chart. It describes a conditional spot setup, not an order or profit probability.
+- Every buying check has a plain-English explanation and current values. A neutral 4H view, heavy selling volume, or poor reward-to-risk cannot pass the filter.
+- Entry-like prices are watch areas until the checks agree. The quantity/risk calculator is optional; no orders are placed.
+- Automatic rising-support and falling-resistance trendlines recalculate for 5m, 15m, 1h, 4h and daily charts. Only closed candles and confirmed price turns are used. Missing history, a material break, or insufficient evidence means no line is drawn.
+- **Fundamentals & news** includes sourced project/use/supply context for BTC, ETH, SOL and ZEC, official publisher feeds where reachable, Binance venue activity and separate leverage context. Other assets keep technical analysis and clearly state their limited project coverage.
+- Gold/Silver fundamental context includes US Treasury nominal/real 10-year yields and selected official macro releases. Treasury observations are daily, not streaming prices. Issuer news is cached for ten minutes; a failed refresh preserves its original checked/publication dates.
+- The five-market map defaults to 2× motion. Observed trades reach the screen in 500ms batches. A subtle border indicates connection health; moving routes still need qualifying, overlapping trade evidence. Motion speed does not change amounts, timestamps or signal rules.
+- Forex, stocks, bonds and commodities in the flow map remain Hyperliquid perpetual proxies; bonds cover TLT only. Still nodes indicate missing or insufficient recent prints on that venue, not zero global activity. Opposing pressure is an estimate, not proof of an institution transferring capital between assets.
 
-Capital controls belong to the **Spot planner** and its plan pages. There is no
-capital setup link or balance chip in the global header. Existing saved capital,
-planning preferences, journals and route bookmarks are preserved. The navigation
-configuration in `src/components/layout/navigation.ts` can be extended when a
-future trading workspace is implemented; no unfinished Futures page is shown.
+No new paid API, registration or API key is needed. Free upstream feeds can be delayed or unavailable; the app must show that honestly. These screening rules have **not** been validated as a profitable trading strategy. Project profiles and selected official feeds are partial fundamental coverage, not comprehensive valuations, earnings or token-unlock databases.
 
-The responsive header has click-to-open dropdowns, keyboard access, outside-click
-and Escape dismissal, active-section states and a collapsible mobile menu.
-A new home page introduces the existing workspaces without asking for capital.
-The name, icon, browser titles, favicon and installable-app branding are updated.
-Logo assets and the palette are included under `brand/`.
+Installing this ZIP and deploying it on Vercel updates your own website. The ChatGPT review Site is a separate deployment. After deploying, accept the app's **Update** prompt if it is already open, then look for **CLEAR ANALYSIS · V10** and **FLOW MAP V10**.
 
-## Open this release
 
-Extract into **Candlelane-Five-Market-Flow-v7**, stop your older local server, run
-`npm ci` then `npm run dev`, and open the printed Vite address. The home page
-should say Candlelane. Research → Capital flow should open **Where is pressure shifting?**
-The chart workspace retains its **LEVELS & CALENDAR · V5** label because those
-chart features have not changed in this release.
-Accept the PWA **Update** prompt if an older shell is cached. Node 22.13+ and npm 10+ are required.
+Version 9 replaces the Capital flow dashboard with one **Market flow** map.
+Open Research → Market flow. The heading is **Market flow.** and the release
+marker is **FLOW MAP V9**.
 
-The new execution feeds and wallet trails use no paid APIs or API keys. The SEC
-requires the real operator's company/contact as server-only `SEC_USER_AGENT` for
-automated free filings access; without it, the page shows setup and official links.
-The catalogue covers 38 instruments across all five market categories, with up
-to 18 watched at once. Binance spot and Hyperliquid trade.xyz provide the
-execution activity. Stocks, bonds, Forex and commodities use **perpetual derivatives**,
-not underlying ownership. Private cross-broker cash movements cannot be proved
-from this public data. Recorded executions and inferred rotation stay distinct.
+- All five markets stay visible: Stocks, US bonds, Forex, Commodities and Crypto.
+- All 38 supported assets are followed automatically. There is no watchlist setup,
+  capital setup, extra tab bar or separate analysis dashboard on this page.
+- Animated directional beams show qualified, opposing market pressure. Each market
+  names its strongest eligible buying and selling asset. Click a market to see
+  up to three leaders on each side, within the map.
+- The highlighted connection names both actual assets. Each amount is its own
+  taker imbalance, not a matched funding transfer. Private investor identity and
+  the complete path of proceeds cannot be established by these feeds.
+- Streams drive updates. REST provides a bounded bootstrap and recovery samples.
+  Last observed asset samples survive refreshes locally with original timestamps;
+  old samples do not create live arrows. Quiet markets stay visible.
 
-Crypto, Gold XAU/USDT and Silver XAG/USDT analysis still uses free public feeds;
-no paid market-data key is required. Metals are explicitly labeled Binance
-perpetual contracts, whose prices can differ from broker XAU/USD/XAG/USD spot
-quotes. The existing plain-English Overview and indicator calculations remain.
-See [METALS_SETUP.md](METALS_SETUP.md) for data availability and setup details.
-The hosted review server could not retrieve Binance candle history in the last
-feed check, although local history and browser price streaming worked. This
-chart/calendar release does not claim to resolve that hosting limitation.
+Crypto uses Binance spot executions. Stocks, bonds, Forex and commodities use
+Hyperliquid trade.xyz perpetual-contract proxies. US bonds currently cover TLT
+only. The catalogue is representative, not every asset or exchange worldwide.
+No paid API or API key is needed for this map. Shared public services may still
+have outages or rate limits; the interface never fabricates live observations.
 
-## Chart levels and calendar in v5
+Technical analysis, chart levels, event calendar, spot planner, calculators,
+news and whale tracking remain in their existing pages. The older standalone
+wallet/disclosure/swap server endpoints remain available to existing callers;
+they are not extra widgets on the new map.
 
-- Green **S1/S2** support and pink **R1/R2** resistance have price-axis labels,
-  horizontal lines and subtle shaded ranges. Amber **TEST** marks price inside a
-  zone. The selected timeframe determines the levels; no level is invented to
-  fill an empty side. **Zones**, **Fit levels** and reset controls are available.
-- The original event endpoint returned `503 CALENDAR_UNAVAILABLE` when its BLS
-  request failed, which also hid the Fed date. BLS and Federal Reserve calendars
-  now load independently. A source failure uses recent cached dates, then a
-  dated verified backup when available. Backup dates are never labelled live.
-- The free calendar covers selected US jobs, CPI, PPI and Fed decisions for the
-  next 45 days. It shows Pakistan time, official links and source verification
-  status. No API key is needed. A verified backup expires after 14 days and must
-  be refreshed by a maintainer; successful official feeds work beyond that date.
-- Deploy this release to your Vercel project to update your own Vercel domain.
-  Publishing the separate review Site does not deploy your Vercel project.
-
-Validation: TypeScript checks and the chart/calendar regression tests pass. The
-full suite reports 252 passing tests and one existing wallet-alert formatting
-assertion (`$2.00M` expected, unchanged formatter returns `$2M`).
+Extract **Candlelane-Market-Map-v9**, use Node 22.13+ and npm10+, run `npm ci`
+and `npm run dev`. For your Vercel site, deploy this source and accept the PWA
+Update prompt. The separately published review Site does not deploy your Vercel
+project. See [CAPITAL_FLOW.md](CAPITAL_FLOW.md) for the measurements and limits.
 
 ## Local use
 

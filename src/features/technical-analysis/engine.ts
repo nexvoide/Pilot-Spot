@@ -1,5 +1,6 @@
 import type { MarketCandle } from '@/lib/binance/types';
 import { calculateAtr, calculateEma, calculateRsi } from '@/lib/analysis/indicators';
+import { confirmedTurns, findTrendLines, type TrendLine } from './trendlines';
 
 export const terminalIntervals = ['5m', '15m', '1h', '4h', '1d'] as const;
 export type TerminalInterval = (typeof terminalIntervals)[number];
@@ -21,7 +22,7 @@ export interface TechnicalStudy {
   adx: number | null; plusDi: number | null; minusDi: number | null;
   vwap: number | null; relativeVolume: number | null; mfi: number | null;
   bbUpper: number | null; bbLower: number | null; stochastic: number | null;
-  zones: TechnicalZone[]; support: TechnicalZone | null; resistance: TechnicalZone | null;
+  trendLines: TrendLine[]; zones: TechnicalZone[]; support: TechnicalZone | null; resistance: TechnicalZone | null;
   structure: Bias; change: number | null;
   series: { ema9: (number | null)[]; ema20: (number | null)[]; ema50: (number | null)[]; rsi: (number | null)[] };
   recoveries: number[];
@@ -54,17 +55,7 @@ function macdSeries(closes: number[]) {
   return { line, signal, histogram };
 }
 
-interface Swing { price: number; index: number; type: 'high' | 'low' }
-function swings(candles: MarketCandle[]): Swing[] {
-  const points: Swing[] = [];
-  for (let i = Math.max(2, candles.length - 220); i < candles.length - 2; i++) {
-    const c = candles[i]; const around = candles.slice(i - 2, i + 3);
-    if (around.every((x) => c.high >= x.high) && candles[i - 1].high !== c.high) points.push({ price: c.high, index: i, type: 'high' });
-    if (around.every((x) => c.low <= x.low) && candles[i - 1].low !== c.low) points.push({ price: c.low, index: i, type: 'low' });
-  }
-  return points;
-}
-
+type Swing = ReturnType<typeof confirmedTurns>[number];
 function makeZones(points: Swing[], close: number, atr: number, moving: { value: number | null; name: string }[]): TechnicalZone[] {
   const distance = Math.max(atr * 0.4, close * 0.0008);
   const grouped: Swing[][] = [];
@@ -76,13 +67,13 @@ function makeZones(points: Swing[], close: number, atr: number, moving: { value:
   const zones: TechnicalZone[] = grouped.map((group) => {
     const price = average(group.map((x) => x.price));
     return { price, low: Math.min(...group.map((x) => x.price)) - atr * .1, high: Math.max(...group.map((x) => x.price)) + atr * .1,
-      touches: group.length, kind: price <= close ? 'support' : 'resistance', source: group.length > 1 ? `${group.length} confirmed swing tests` : 'Single confirmed swing' };
+      touches: group.length, kind: price <= close ? 'support' : 'resistance', source: group.length > 1 ? `Price turned near this area ${group.length} times` : 'Price turned near this area once' };
   });
   for (const m of moving) {
     if (m.value === null) continue;
     const existing = zones.find((z) => Math.abs(z.price - m.value!) <= distance);
     if (existing) existing.source += ` + ${m.name}`;
-    else zones.push({ price: m.value, low: m.value - atr * .12, high: m.value + atr * .12, touches: 0, kind: m.value < close ? 'support' : 'resistance', source: `${m.name} · dynamic reference` });
+    else zones.push({ price: m.value, low: m.value - atr * .12, high: m.value + atr * .12, touches: 0, kind: m.value < close ? 'support' : 'resistance', source: `${m.name} · moving average, not a past price test` });
   }
   return zones.filter((z) => z.low > 0).sort((a, b) => a.price - b.price);
 }
@@ -99,7 +90,7 @@ export function studyMarket(input: MarketCandle[], interval: TerminalInterval, n
   const atr = last(calculateAtr(candles, 14)); const macd = macdSeries(closes);
   const close = closes.at(-1) ?? null; const closedAt = candles.at(-1)?.closeTime ?? null;
   const ema9 = last(ema9Series); const ema20 = last(ema20Series); const ema50 = last(ema50Series); const rsi = last(rsiSeries);
-  const points = swings(candles); const highs = points.filter((s) => s.type === 'high').slice(-2); const lows = points.filter((s) => s.type === 'low').slice(-2);
+  const points = confirmedTurns(candles); const highs = points.filter((s) => s.type === 'high').slice(-2); const lows = points.filter((s) => s.type === 'low').slice(-2);
   const structure: Bias = highs.length === 2 && lows.length === 2 && highs[1].price > highs[0].price && lows[1].price > lows[0].price ? 'bullish'
     : highs.length === 2 && lows.length === 2 && highs[1].price < highs[0].price && lows[1].price < lows[0].price ? 'bearish' : 'mixed';
   const relativeVolume = candles.length > 20 && average(candles.slice(-21, -1).map((c) => c.volume)) > 0 ? candles.at(-1)!.volume / average(candles.slice(-21, -1).map((c) => c.volume)) : null;
@@ -134,9 +125,9 @@ export function studyMarket(input: MarketCandle[], interval: TerminalInterval, n
   const gaps = candles.slice(-30).some((c, i, arr) => i > 0 && c.openTime - arr[i - 1].openTime !== intervalMs[interval]);
   const fresh = closedAt !== null && now - closedAt <= intervalMs[interval] + (options.sessionBars ? 120000 : 30000) && (!gaps || options.sessionBars === true);
   const sufficient = candles.length >= 220;
-  const reasons = [trendVote > 0 ? 'Price is above a rising EMA stack' : trendVote < 0 ? 'Price is below the EMA 20 / 50 stack' : 'The moving averages are not aligned',
+  const reasons = [trendVote > 0 ? 'Price is above its 20- and 50-candle averages' : trendVote < 0 ? 'Price is below its 20- and 50-candle averages' : 'The price averages do not agree on a direction',
     momentumVote > 0 ? 'RSI and MACD favor buyers' : momentumVote < 0 ? 'RSI and MACD favor sellers' : 'Momentum indicators disagree',
-    structureVote > 0 ? 'Recent swings show higher highs and lows' : structureVote < 0 ? 'Recent swings show lower highs and lows' : 'Price structure is mixed'];
+    structureVote > 0 ? 'Recent peaks and pullbacks are moving higher' : structureVote < 0 ? 'Recent peaks and pullbacks are moving lower' : 'Recent peaks and pullbacks have no clear direction'];
   if (rsi !== null && rsi < 30) reasons.push('Oversold: a bounce is possible, but a reversal needs confirmation');
   if (relativeVolume !== null && relativeVolume < .8) reasons.push('The last closed candle has below-average volume');
   const recoveries: number[] = [];
@@ -148,7 +139,7 @@ export function studyMarket(input: MarketCandle[], interval: TerminalInterval, n
     macd: macdValue, macdSignal, macdHistogram: last(macd.histogram), previousHistogram: macd.histogram.at(-2) ?? null,
     adx, plusDi: last(pdi), minusDi: last(mdi), vwap: volumeAvailable ? vwap : null, relativeVolume: volumeAvailable ? relativeVolume : null, mfi,
     bbLower: mean !== null && deviation !== null ? mean - 2 * deviation : null, bbUpper: mean !== null && deviation !== null ? mean + 2 * deviation : null,
-    stochastic, zones, support, resistance, structure,
+    stochastic, trendLines: findTrendLines(candles, atr, intervalMs[interval], now), zones, support, resistance, structure,
     change: closes.length > 1 ? (closes.at(-1)! / closes.at(-2)! - 1) * 100 : null,
     series: { ema9: ema9Series, ema20: ema20Series, ema50: ema50Series, rsi: rsiSeries }, recoveries };
 }
@@ -156,7 +147,7 @@ export function studyMarket(input: MarketCandle[], interval: TerminalInterval, n
 export interface TradePlan {
   entry: number | null; stop: number | null; target: number | null; rewardRisk: number | null;
   status: 'aligned' | 'watch' | 'wait' | 'unavailable'; title: string; explanation: string;
-  checks: { label: string; passed: boolean }[];
+  checks: { label: string; passed: boolean; detail: string }[];
 }
 export function buildTradePlan(studies: Partial<Record<TerminalInterval, TechnicalStudy>>, livePrice: number | null, dataCurrent: boolean): TradePlan {
   const primary = studies['15m']; const hourly = studies['1h']; const broad = studies['4h'];
@@ -168,18 +159,24 @@ export function buildTradePlan(studies: Partial<Record<TerminalInterval, Technic
   const stop = support && primary.atr !== null && entry !== null ? Math.max(0, support.low - primary.atr * .75) : null;
   const target = entry !== null ? [...hourly.zones, ...primary.zones].filter((z) => z.low > Math.max(livePrice, entry)).sort((a, b) => a.low - b.low)[0]?.low ?? null : null;
   const rewardRisk = entry !== null && stop !== null && target !== null && entry > stop && target > entry ? (target - entry) / (entry - stop) : null;
+  const green = !!primary.candles.at(-1) && primary.candles.at(-1)!.close > primary.candles.at(-1)!.open;
   const checks = [
-    { label: '4H context supports a buy setup', passed: broad.score >= 0 },
-    { label: '1H momentum is constructive', passed: hourly.score >= 20 },
-    { label: '15m close reclaimed EMA 20', passed: primary.close !== null && primary.ema20 !== null && primary.close > primary.ema20 && primary.rsi !== null && primary.rsi > 45 },
-    ...(primary.volumeAvailable ? [{ label: 'Closed-candle volume is at least 1.2× average', passed: primary.relativeVolume !== null && primary.relativeVolume >= 1.2 }] : []),
-    { label: 'Potential reward / risk is at least 1.5:1', passed: rewardRisk !== null && rewardRisk >= 1.5 },
+    { label: 'The bigger trend supports buying', passed: broad.score >= 20,
+      detail: `4-hour view: ${broad.bias === 'bullish' ? 'buyers have the edge' : broad.bias === 'bearish' ? 'sellers have the edge' : 'no clear direction'}. A positive trend is needed.` },
+    { label: 'The 1-hour chart is improving', passed: hourly.score >= 20,
+      detail: hourly.score >= 20 ? 'The 1-hour trend and momentum rules favour buyers.' : 'The 1-hour trend and momentum rules do not yet favour buyers.' },
+    { label: 'The 15-minute recovery has held at candle close', passed: primary.close !== null && primary.ema20 !== null && primary.close > primary.ema20 && primary.rsi !== null && primary.rsi > 45,
+      detail: `Last close ${priceText(primary.close)}; must be above the 20-candle average (${priceText(primary.ema20)}) with RSI above 45 (${primary.rsi?.toFixed(1) ?? '—'} now).` },
+    ...(primary.volumeAvailable ? [{ label: 'Buyers returned with enough trading activity', passed: primary.relativeVolume !== null && primary.relativeVolume >= 1.2 && green,
+      detail: `Last completed candle: ${primary.relativeVolume?.toFixed(2) ?? '—'}× usual volume. Needs a rising candle with at least 1.20× the previous 20-candle average.` }] : []),
+    { label: 'The possible gain is worth the planned risk', passed: rewardRisk !== null && rewardRisk >= 1.5,
+      detail: rewardRisk === null ? 'Usable support, a failure level and resistance are all needed.' : `About $${rewardRisk.toFixed(2)} of possible gain per $1 of price risk, before fees. This filter requires at least $1.50.` },
   ];
   const aligned = checks.every((c) => c.passed);
   const weak = primary.score <= -20 || hourly.score <= -20;
   return { entry, stop, target, rewardRisk, checks, status: aligned ? 'aligned' : weak ? 'wait' : 'watch',
-    title: aligned ? 'Pullback setup aligned' : weak ? 'Wait for confirmation' : 'Watch the support reaction',
-    explanation: aligned ? 'The selected rules agree. These are planning levels, conditional on support holding.' : weak ? 'Short-term selling pressure is still present. An oversold reading alone does not confirm a bottom.' : 'Some conditions agree. Wait for the missing confirmations before treating the level as an entry.' };
+    title: aligned ? 'Buy conditions met · check the news' : 'Wait · no confirmed buy setup',
+    explanation: aligned ? 'The chart rules agree on a possible pullback buy. Check current news and event risk first. These conditions can change and do not guarantee a bounce.' : weak ? 'Sellers still have the advantage on a shorter chart. A small bounce or a low RSI does not prove the fall is over. Wait for the missing checks below.' : 'The chart checks do not all agree yet. The prices below are areas to watch, not an active buying signal. Wait for the missing checks below.' };
 }
 
 export function priceText(value: number | null | undefined, currency = true): string {

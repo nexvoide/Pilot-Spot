@@ -174,7 +174,7 @@ export const FLOW_MARKETS: FlowMarket[] = [
   ),
   perp("natgas", "Natural gas", "NATGAS", "NATGAS", "commodities", "#b8cfa6"),
 ];
-export const MAX_FLOW_WATCHLIST = 18;
+export const MAX_FLOW_WATCHLIST = 38;
 export const DEFAULT_FLOW_WATCHLIST = [
   "btc",
   "eth",
@@ -198,7 +198,7 @@ export function parseFlowWatchlist(value?: string | null): string[] {
     ids.length > MAX_FLOW_WATCHLIST ||
     ids.some((id) => !FLOW_MARKETS.some((m) => m.id === id))
   )
-    throw new Error("Choose between 1 and 18 supported assets.");
+    throw new Error("Choose between 1 and 38 supported assets.");
   return ids;
 }
 export interface FlowTrade {
@@ -332,7 +332,7 @@ export function mergeFlowTrades(
     .filter((t) => {
       const count = counts.get(t.market) ?? 0;
       counts.set(t.market, count + 1);
-      return count < 2000;
+      return count < 900;
     })
     .slice(0, capacity);
 }
@@ -354,40 +354,42 @@ export function flowActivity(
   windowMs: number,
   markets: FlowMarket[] = FLOW_MARKETS,
 ): MarketActivity[] {
-  return markets.map((market) => {
-    const prints = trades.filter(
-      (t) =>
-        t.market === market.id && t.time <= now && t.time >= now - windowMs,
-    );
-    let buys = 0;
-    let sells = 0;
-    let first: number | null = null;
-    let last: number | null = null;
-    let price: number | null = null;
-    for (const t of prints) {
-      if (t.side === "buy") buys += t.notional;
-      else sells += t.notional;
-      first = Math.min(first ?? t.time, t.time);
-      if (last === null || t.time > last) {
-        last = t.time;
-        price = t.price;
-      }
+  const activity = new Map<string, MarketActivity>(
+    markets.map((market) => [
+      market.id,
+      {
+        market,
+        buys: 0,
+        sells: 0,
+        gross: 0,
+        delta: 0,
+        imbalance: 0,
+        count: 0,
+        first: null,
+        last: null,
+        price: null,
+      },
+    ]),
+  );
+  for (const t of trades) {
+    if (t.time > now || t.time < now - windowMs) continue;
+    const a = activity.get(t.market);
+    if (!a) continue;
+    if (t.side === "buy") a.buys += t.notional;
+    else a.sells += t.notional;
+    a.count++;
+    a.first = Math.min(a.first ?? t.time, t.time);
+    if (a.last === null || t.time > a.last) {
+      a.last = t.time;
+      a.price = t.price;
     }
-    const gross = buys + sells;
-    const delta = buys - sells;
-    return {
-      market,
-      buys,
-      sells,
-      gross,
-      delta,
-      imbalance: gross ? delta / gross : 0,
-      count: prints.length,
-      first,
-      last,
-      price,
-    };
-  });
+  }
+  for (const a of activity.values()) {
+    a.gross = a.buys + a.sells;
+    a.delta = a.buys - a.sells;
+    a.imbalance = a.gross ? a.delta / a.gross : 0;
+  }
+  return [...activity.values()];
 }
 export interface RotationSignal {
   from: MarketActivity;

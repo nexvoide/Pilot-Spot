@@ -167,3 +167,12 @@ them, preserving the fixed-host boundary on Node and Worker runtimes.
 
 Evaluate historical and forward results with trading costs before using these
 screening rules to risk money. No profitability or win rate is claimed.
+
+
+## V10 interpretation and source limits
+
+Buy timing always evaluates completed 15m candles with 1h/4h context, even when another chart timeframe is selected. Horizontal zones follow the selected chart; planning support can come from 1h/4h. An early two-test trendline is dashed, three or more tests are stronger evidence, and its extension is a guide. A meaningful candle-close break invalidates it. Past assessments in the journal are never rewritten.
+
+Fundamental context is independent from the technical score. Headlines are not automatically treated as positive or negative. The official publisher, publication date and last successful check are shown. A missing or stale news source is not interpreted as “no bad news.” Profiles cover BTC, ETH, SOL and ZEC. Metals use daily US Treasury XML feeds plus the selected BLS/Fed calendar. No circulating-supply counter, market-cap estimate, calibrated success percentage or exact institutional funding trail is fabricated.
+
+V10 validation: the feature/navigation/API tests pass; the full suite retains the pre-existing wallet-alert assertion expecting `$2.00M` while the formatter returns `$2M`. This formatting-only failure is outside the analysis/map changes. See the release receipt for exact checks.

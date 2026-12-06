@@ -24,6 +24,8 @@ export const ticker24HourSchema = z.object({
   lowPrice: z.string().regex(/^\d+(?:\.\d+)?$/),
   priceChangePercent: z.string(),
   quoteVolume: z.string(),
+  count: z.number().int().nonnegative().optional(),
+  closeTime: z.number().finite().optional(),
   symbol: z.string().min(1),
   volume: z.string(),
 });

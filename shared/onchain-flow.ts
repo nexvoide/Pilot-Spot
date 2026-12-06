@@ -1,4 +1,11 @@
 export const ETHEREUM_SWAP_RPC = "https://ethereum-rpc.publicnode.com";
+export const ETHEREUM_SWAP_FALLBACK_RPC = "https://eth.nodely.dev";
+export interface SwapDiagnostic {
+  provider: "publicnode" | "nodely";
+  stage: string;
+  issue: string;
+  elapsedMs: number;
+}
 export const SWAP_TOPICS = {
   v2: "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
   v3: "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67",
@@ -93,6 +100,10 @@ export interface SwapSnapshot {
   pools: { id: string; ok: boolean; message?: string }[];
   message: string;
   sampled: boolean;
+  provider?: "publicnode" | "nodely";
+  stale?: boolean;
+  checkedAt?: number;
+  diagnostics?: SwapDiagnostic[];
 }
 const hex = /^0x[\da-f]+$/i;
 const hash = /^0x[\da-f]{64}$/i;

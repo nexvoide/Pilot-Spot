@@ -3,7 +3,7 @@ import { brand } from '@/lib/brand';
 import { AppIcon, type AppIconName } from '@/components/layout/AppIcon';
 import './overview.css';
 const research: { name: string; description: string; to: string; icon: AppIconName }[] = [
-  { name: 'Capital flow', description: 'Explore five markets, recorded conversions and evidence behind pressure routes.', to: '/world-economy', icon: 'economy' },
+  { name: 'Market flow', description: 'See five markets together and explore the assets driving buying and selling pressure.', to: '/world-economy', icon: 'economy' },
   { name: 'Crypto news', description: 'Catch up on the stories moving the market.', to: '/news', icon: 'news' },
   { name: 'Whale tracking', description: 'Explore positions from public whale wallets.', to: '/wallet-tracking', icon: 'wallet' },
 ];
@@ -31,7 +31,7 @@ export function OverviewPage() {
     <section className="workspace-destinations" aria-labelledby="workspace-start-title">
       <div className="workspace-section-heading"><div><p className="workspace-eyebrow">YOUR WORKSPACES</p><h2 id="workspace-start-title">Choose where to start.</h2></div><span>Different tasks. A consistent view.</span></div>
       <div className="workspace-main-cards">
-        <Link to="/technical-analysis" className="workspace-card workspace-card-analysis"><div className="workspace-card-top"><span className="workspace-card-icon"><AppIcon name="analysis" size={26} /></span><span className="workspace-card-label">CHARTS &amp; CONTEXT</span></div><h3>Technical analysis</h3><p>Interactive charts, trend readings and support/resistance, with an Overview that explains the setup in plain English.</p><div className="workspace-card-tags"><span>Crypto &amp; metals</span><span>5m to daily</span><span>Easy-English overview</span></div><span className="workspace-card-action">Open analysis</span></Link>
+        <Link to="/technical-analysis" className="workspace-card workspace-card-analysis"><div className="workspace-card-top"><span className="workspace-card-icon"><AppIcon name="analysis" size={26} /></span><span className="workspace-card-label">CHARTS &amp; CONTEXT</span></div><h3>Market analysis</h3><p>Clear Buy / Wait conditions, automatic trendlines, and sourced fundamental context, explained in plain English.</p><div className="workspace-card-tags"><span>Crypto &amp; metals</span><span>5m to daily</span><span>Easy-English overview</span></div><span className="workspace-card-action">Open analysis</span></Link>
         <Link to="/coins" className="workspace-card workspace-card-spot"><div className="workspace-card-top"><span className="workspace-card-icon"><AppIcon name="spot" size={26} /></span><span className="workspace-card-label">PLANNING &amp; LEVELS</span></div><h3>Spot planner</h3><p>Explore spot pairs and work out buying ladders and take-profit targets. Set your planning capital when you need it.</p><div className="workspace-card-tags"><span>Buying ladders</span><span>Profit targets</span><span>Capital settings</span></div><span className="workspace-card-action">Open spot planner</span></Link>
       </div>
     </section>

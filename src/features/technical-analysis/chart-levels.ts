@@ -61,7 +61,7 @@ export function chartLevels(
 }
 export const zoneEvidence = (zone: TechnicalZone) =>
   zone.touches >= 2
-    ? `${zone.touches} swing tests`
+    ? `${zone.touches} past price turns`
     : zone.touches === 1
-      ? "Single swing"
-      : "EMA reference";
+      ? "One past price turn"
+      : "Moving average";

@@ -32,7 +32,7 @@ describe('Candlelane navigation', () => {
     open();
     const button=screen.getByRole('button', { name: 'Trading' });
     fireEvent.keyDown(button, { key: 'ArrowDown' });
-    await waitFor(() => expect(screen.getByRole('link', { name: /Technical analysis Charts/ })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('link', { name: /Market analysis Charts/ })).toHaveFocus());
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(button).toHaveFocus();
     expect(button).toHaveAttribute('aria-expanded', 'false');

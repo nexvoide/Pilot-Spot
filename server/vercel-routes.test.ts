@@ -23,6 +23,7 @@ describe('Vercel nested API routes', () => {
     [walletManagerHandler, 'DELETE', '/api/wallet-manager/wallets'],
     [economyHandler, 'GET', '/api/economy/crypto-sizes'],
     [technicalHandler, 'GET', '/api/technical/events'],
+    [technicalHandler, 'GET', '/api/technical/fundamentals?symbol=ZECUSDT'],
     [metalsHandler, 'GET', '/api/technical/metals/status'],
     [metalsHandler, 'GET', '/api/technical/metals/candles?symbol=XAUUSD&interval=15m'],
   ])('forwards %s %s %s to the public API handler', async (handler, method, url) => {

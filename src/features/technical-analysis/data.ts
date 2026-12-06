@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { fetchEligibleSpotPairs, fetchMarketTicker } from '@/lib/api/market-data';
 import type { MarketCandle } from '@/lib/binance/types';
 import { terminalIntervals, type TerminalInterval } from './engine';
+import { fundamentalsSchema } from '../../../shared/fundamentals';
 import { metalMarket, normalizeTerminalSymbol, searchMetalMarkets } from '../../../shared/terminal-markets';
 
 const candleSchema = z.object({ openTime: z.number().finite(), closeTime: z.number().finite(), open: z.number().positive(), high: z.number().positive(), low: z.number().positive(), close: z.number().positive(), volume: z.number().nonnegative() });
@@ -15,7 +16,7 @@ const sourceState = z.enum(['live', 'cached', 'verified', 'unavailable']);
 const eventsSchema = z.object({ events: z.array(z.object({ id: z.string(), name: z.string(), time: z.number(), source: z.string(), verifiedAt: z.number(), provider: z.enum(['BLS', 'Federal Reserve']).optional(), provenance: sourceState.optional() })), asOf: z.number(), coverage: z.string(), status: z.enum(['live', 'partial', 'backup', 'unavailable']), sources: z.array(z.object({ id: z.string(), name: z.string(), url: z.string(), state: sourceState, checkedAt: z.number(), verifiedAt: z.number().nullable() })) });
 const metalsStatusSchema = z.object({ configured: z.boolean(), provider: z.literal('Binance Futures'), refreshSeconds: z.number() });
 const metalQuoteSchema = z.object({ symbol: z.string(), price: z.number().positive(), highPrice: z.number().positive(), lowPrice: z.number().positive(), priceChangePercent: z.number().nullable(), sourceTime: z.number().nullable(), isMarketOpen: z.boolean().nullable() });
-export interface TerminalTicker { symbol: string; price: number; highPrice: number; lowPrice: number; priceChangePercent: number | null; sourceTime?: number | null; isMarketOpen?: boolean | null }
+export interface TerminalTicker { symbol: string; price: number; highPrice: number; lowPrice: number; priceChangePercent: number | null; quoteVolume?: number; tradeCount?: number; sourceTime?: number | null; isMarketOpen?: boolean | null }
 
 export const candleKey = (symbol: string, interval: TerminalInterval) => ['terminal', 'candles', symbol, interval];
 async function request(path: string, signal?: AbortSignal): Promise<unknown> {
@@ -42,7 +43,8 @@ export function useTerminalMarket(symbol: string) {
   const trades = useQuery({ queryKey: ['terminal', 'trades', symbol], queryFn: async ({ signal }) => tradesSchema.parse(await request(isMetal ? `/api/technical/metals/trades?symbol=${symbol}` : `/api/technical/trades?symbol=${symbol}`, signal)), refetchInterval: 12000, retry: 1 });
   const derivatives = useQuery({ queryKey: ['terminal', 'derivatives', symbol], queryFn: async ({ signal }) => derivativeSchema.parse(await request(`/api/technical/derivatives?symbol=${symbol}`, signal)), refetchInterval: 45000, retry: false });
   const events = useQuery({ queryKey: ['terminal', 'events'], queryFn: async ({ signal }) => eventsSchema.parse(await request('/api/technical/events', signal)), staleTime: 900000, refetchInterval: 900000, retry: false });
-  return { queries, ticker, btc, trades, derivatives, events, metalsStatus };
+  const fundamentals = useQuery({ queryKey: ['terminal', 'fundamentals', symbol], queryFn: async ({ signal }) => fundamentalsSchema.parse(await request(`/api/technical/fundamentals?symbol=${symbol}`, signal)), staleTime: 600000, refetchInterval: 600000, retry: false });
+  return { queries, ticker, btc, trades, derivatives, events, metalsStatus, fundamentals };
 }
 export function useTerminalPairSearch(query: string) {
   const [debounced, setDebounced] = useState(query);

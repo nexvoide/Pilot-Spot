@@ -13,6 +13,7 @@ import { handleWalletManager } from './wallet-manager.js';
 import { getTechnicalTrades, getTechnicalDerivatives, getTechnicalEvents } from './technical-market.js';
 import { MetalsDataService, metalFeedStatus } from './metals-data.js';
 import { getCapitalFlowSnapshot, getCapitalWallet, getCapitalInstitution } from './capital-flow.js';
+import { getFundamentals } from './fundamentals.js';
 import { getRecordedSwaps } from './onchain-flow.js';
 
 const service = new MarketDataService();
@@ -74,6 +75,7 @@ async function route(url: URL): Promise<unknown> {
   if (url.pathname === '/api/technical/metals/trades') return metals.getTrades(url.searchParams.get('symbol') ?? '');
   if (url.pathname === '/api/technical/trades') return getTechnicalTrades(readSymbol(url));
   if (url.pathname === '/api/technical/derivatives') return getTechnicalDerivatives(readSymbol(url));
+  if (url.pathname === '/api/technical/fundamentals') return getFundamentals(readSymbol(url));
   if (url.pathname === '/api/technical/events') return getTechnicalEvents();
   if (url.pathname === '/api/wallet-tracking') return getWalletTrackingStatus();
   if (url.pathname === '/api/wallet-tracking/details') return getWalletDetails(url.searchParams.get('address') ?? '');

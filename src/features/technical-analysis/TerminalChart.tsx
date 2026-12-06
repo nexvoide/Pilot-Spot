@@ -27,6 +27,7 @@ interface Props {
   showEma: boolean;
   showZones: boolean;
   showRsi: boolean;
+  showTrends: boolean;
   fitKey: number;
   fitLevels?: boolean;
   referencePrice?: number | null;
@@ -45,6 +46,7 @@ interface ChartState {
   volume: ISeriesApi<"Histogram">;
   rsi: ISeriesApi<"Line">;
   zones: Map<string, Overlay>;
+  trends: ISeriesApi<"Line">[];
   markers: ISeriesMarkersPluginApi<Time>;
 }
 export function TerminalChart({
@@ -54,6 +56,7 @@ export function TerminalChart({
   showEma,
   showZones,
   showRsi,
+  showTrends,
   fitKey,
   fitLevels = true,
   referencePrice,
@@ -206,6 +209,7 @@ export function TerminalChart({
       volume,
       rsi,
       zones: new Map(),
+      trends: [],
       markers,
     };
     return () => {
@@ -274,7 +278,7 @@ export function TerminalChart({
         position: "belowBar" as const,
         shape: "circle" as const,
         color: "#b296ff",
-        text: "RSI recovery",
+        text: "RSI improving · not a buy signal",
       })),
     );
     if (first.current) {
@@ -285,6 +289,23 @@ export function TerminalChart({
       first.current = false;
     }
   }, [candles, study, showEma, showRsi]);
+
+  useEffect(() => {
+    const a = api.current;
+    if (!a) return;
+    for (const line of a.trends) a.chart.removeSeries(line);
+    a.trends = [];
+    if (!showTrends) return;
+    for (const trend of study.trendLines) {
+      const color = trend.kind === 'support' ? '#64e7d2' : '#eda5e5';
+      const options = { color, lineWidth: 2 as const, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null };
+      const line = a.chart.addSeries(LineSeries, { ...options, lineStyle: trend.touches >= 3 ? LineStyle.Solid : LineStyle.Dashed });
+      line.setData([{ time: Math.floor(trend.startTime / 1000) as UTCTimestamp, value: trend.startPrice }, { time: Math.floor(trend.anchorTime / 1000) as UTCTimestamp, value: trend.anchorPrice }]);
+      const projection = a.chart.addSeries(LineSeries, { ...options, lineWidth: 1, lineStyle: LineStyle.Dashed });
+      projection.setData([{ time: Math.floor(trend.anchorTime / 1000) as UTCTimestamp, value: trend.anchorPrice }, { time: Math.floor(trend.endTime / 1000) as UTCTimestamp, value: trend.endPrice }]);
+      a.trends.push(line, projection);
+    }
+  }, [study.trendLines, showTrends]);
 
   useEffect(() => {
     const a = api.current;
@@ -469,6 +490,13 @@ export function TerminalChart({
           )}
         </div>
       )}
+      {showTrends && <div className="ta-trend-guide" aria-label="Detected trendlines">
+        {!study.fresh && <span>Historical guides: this chart needs fresher candles.</span>}
+        {study.trendLines.length ? study.trendLines.map((line) => <span key={line.kind} className={line.kind === 'support' ? 'ta-positive' : 'ta-trend-resistance'}>
+          <b>{line.kind === 'support' ? 'Rising support' : 'Falling resistance'}</b> · {line.touches} price tests · at last close {priceText(line.endPrice)}
+          <small>{line.touches >= 3 ? 'Repeated tests' : 'Early guide: only two tests'} · extension is a guide, not a forecast</small>
+        </span>) : <span>No clear, unbroken trendline on this timeframe. Horizontal zones still apply.</span>}
+      </div>}
       <div className="ta-chart-caption">
         <span>
           {sourceName.toUpperCase()} · {marketType.toUpperCase()} · UTC
@@ -484,8 +512,8 @@ export function TerminalChart({
       {showZones && (
         <p className="ta-chart-zone-note">
           S1 / S2: support · R1 / R2: resistance · Amber: price testing a zone.
-          Solid lines: repeated swing tests; dashed: single swing; dotted: EMA
-          reference. Levels can fail.
+          Solid zones: price turned here more than once; dashed: one past turn;
+          dotted: a moving average. These areas can break.
         </p>
       )}
     </div>

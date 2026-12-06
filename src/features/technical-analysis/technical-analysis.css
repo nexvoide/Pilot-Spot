@@ -415,3 +415,59 @@
 .ta-calendar-sources li small { flex-basis: 100%; font-size: .75rem; line-height: 1.6; }
 .ta-calendar-sources p { margin: .75rem 0; font-size: .75rem; line-height: 1.6; }
 @media (max-width: 47.99rem) { .ta-chart-levels { padding: .65rem; gap: .4rem; } .ta-chart-level { padding: .45rem .55rem; } .ta-chart-zone-note { padding-inline: .65rem; } .ta-chart-toggles { flex-wrap: wrap; } }
+
+/* V10: one clear decision, with optional detail. */
+.ta-signal-summary { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 1rem; align-items: start; border: 1px solid #68553a; border-left: 3px solid #e6c482; background: linear-gradient(120deg,#252219,#131b26 70%); padding: 1.25rem; border-radius: 14px; }
+.ta-signal-summary.is-ready { border-color: #316d5b; border-left-color: #65dfb9; background: linear-gradient(120deg,#142e27,#131b26 70%); }
+.ta-signal-symbol { display: grid; place-items: center; width: 40px; height: 40px; background: #e6c48216; border-radius: 50%; color: #e6c482; }
+.is-ready .ta-signal-symbol { color: #65dfb9; background: #65dfb916; }
+.ta-signal-summary h2 { margin-top: .3rem; font-size: 1.5rem; line-height: 1.25; letter-spacing: -.03em; }
+.ta-signal-summary p { margin: .55rem 0; color: #c2cbd8; line-height: 1.6; font-size: 1rem; }
+.ta-signal-summary small { color: #a8b6c8; font-size: .8125rem; }
+.ta-signal-summary > button { display: grid; gap: .4rem; text-align: left; background: #151f2b; border: 1px solid #3c4c62; border-radius: 9px; padding: .8rem 1rem; max-width: 230px; color: #dee8f6; }
+.ta-signal-summary > button span { font-size: .875rem; color: #b6c6d9; }
+.ta-signal-summary > button b { font-size: .875rem; font-weight: 600; }
+.ta-risk-details { margin-top: 1.2rem; border-top: 1px solid var(--ta-border); padding-top: 1rem; }
+.ta-risk-details summary { cursor: pointer; color: #b7c6d9; font-size: .9375rem; }
+.ta-risk-details .ta-plan-quantity { margin-top: 1rem; }
+.ta-plan-wait-note { margin-top: 1rem !important; color: #e6c482 !important; line-height: 1.6; font-size: .9375rem !important; }
+.ta-check-text { display: grid; gap: .4rem; min-width: 0; }
+.ta-check-text b { font-size: 1rem; font-weight: 550; }
+.ta-check-text > span { color: #a8b8ce; font-size: .875rem; line-height: 1.6; }
+.ta-checklist > div:not(.ta-panel-topline) { align-items: start; }
+.ta-trend-guide { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: .7rem 1rem; padding-top: .8rem; border-top: 1px solid #27313f; font-size: .875rem; color: #b3c0d1; line-height: 1.6; }
+.ta-trend-guide small { display: block; font-size: .8125rem; color: #a4b4c9; }
+.ta-trend-resistance { color: #eda5e5; }
+.ta-fundamentals-grid { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(300px,1fr); gap: 1rem; scroll-margin-top: 110px; }
+.ta-fundamentals-panel { min-width: 0; padding: 1.4rem; }
+.ta-fundamentals-panel h3 { font-size: 1.4rem; letter-spacing: -.025em; margin: .5rem 0 .7rem; }
+.ta-fund-intro { color: #bac8d9; line-height: 1.7; font-size: 1rem; }
+.ta-fund-facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; margin-top: 1.5rem; }
+.ta-fund-facts article { background: #16212e; border: 1px solid #2d3b4c; border-radius: 10px; padding: 1.1rem; }
+.ta-fundamentals-panel h4 { font-size: .9375rem; font-weight: 600; color: #dce7f5; margin: 0 0 .5rem; }
+.ta-fundamentals-panel article p { font-size: 1rem; line-height: 1.65; color: #afc0d5; }
+.ta-fundamentals-panel article a, .ta-fund-source-links a { display: inline-flex; align-items: center; gap: .4rem; color: #b8a7ec; font-size: .875rem; margin-top: .8rem; }
+.ta-fund-context { display: grid; gap: 1rem; margin: 1.25rem 0; }
+.ta-fund-context article { padding: 1rem 0; border-bottom: 1px solid var(--ta-border); }
+.ta-fund-context article b { display: block; font-size: 1rem; font-weight: 550; margin-bottom: .4rem; }
+.ta-fundamentals-panel article small { display: block; margin-top: .5rem; font-size: .8125rem; line-height: 1.6; color: #9fb1c9; }
+.ta-fund-news-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; align-items: center; margin: 1.5rem 0 .7rem; }
+.ta-fund-news { list-style: none; padding: 0; margin: 0; }
+.ta-fund-news a { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .5rem; padding: 1rem 0; border-bottom: 1px solid var(--ta-border); color: #e0e9f5; }
+.ta-fund-news a > span { grid-column: 1 / -1; font-size: .8125rem; color: #a3b7cf; }
+.ta-fund-news a > b { font-size: 1rem; line-height: 1.55; font-weight: 550; }
+.ta-fund-source-links { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.ta-macro-reading { margin: 1.25rem 0; padding: 1rem; border: 1px solid #3b4c61; border-radius: 10px; }
+.ta-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ta-indicator-meaning { display: block; font-size: .8125rem; color: #9eb0c8; max-width: 220px; line-height: 1.5; font-weight: 400; white-space: normal; margin-top: .4rem; }
+@media (max-width: 1100px) { .ta-fundamentals-grid { grid-template-columns: 1fr; } .ta-signal-summary { grid-template-columns: auto minmax(0,1fr); } .ta-signal-summary > button { grid-column: 2; max-width: none; } }
+@media (max-width: 600px) { .ta-signal-summary { grid-template-columns: 1fr; padding: 1rem; } .ta-signal-symbol { display: none; } .ta-signal-summary > button { grid-column: 1; } .ta-fund-facts { grid-template-columns: 1fr; } .ta-detail-toolbar [role=tablist] { max-width: 100%; overflow-x: auto; } .ta-breadcrumb { flex-wrap: wrap; } .ta-workspace-label { margin-left: 0; } }
+.ta-checklist > div > small { font-size: .875rem; color: #a4b5c9; white-space: nowrap; }
+.ta-plan-panel > p:not(.ta-small-note) { font-size: 1rem; color: #b1c0d4; }
+@media (max-width: 600px) {
+  .ta-favorites { flex-wrap: wrap; min-width: 0; }
+  .ta-market-bar, .ta-heading > div, .ta-detail-toolbar, .ta-detail-toolbar [role=tablist] { min-width: 0; }
+  .ta-instrument { flex-wrap: wrap; }
+}
+.app-shell-terminal { grid-template-columns: minmax(0, 1fr); }
+.app-shell-terminal > .app-main, .app-shell-terminal > .site-header { min-width: 0; }

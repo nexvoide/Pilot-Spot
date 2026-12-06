@@ -20,8 +20,8 @@ export function AppRouter() {
           <Route index element={<OverviewPage />} />
           <Route path="setup-capital" element={<CapitalSetupPage />} />
           <Route path="coins" element={<DashboardPage />} />
-          <Route path="world-economy" element={<Suspense fallback={<p role="status">Opening capital flow…</p>}><CapitalFlowPage /></Suspense>} />
-          <Route path="capital-flow" element={<Suspense fallback={<p role="status">Opening capital flow…</p>}><CapitalFlowPage /></Suspense>} />
+          <Route path="world-economy" element={<Suspense fallback={<p role="status">Opening market map…</p>}><CapitalFlowPage /></Suspense>} />
+          <Route path="capital-flow" element={<Suspense fallback={<p role="status">Opening market map…</p>}><CapitalFlowPage /></Suspense>} />
           <Route path="wallet-tracking" element={<WalletTrackingPage />} />
           <Route path="news" element={<CryptoNewsPage />} />
           <Route path="technical-analysis" element={<Suspense fallback={<p role="status">Opening technical analysis…</p>}><TechnicalAnalysisPage /></Suspense>} />

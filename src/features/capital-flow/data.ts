@@ -43,11 +43,15 @@ const snapshotSchema = z.object({
     }),
   ),
 });
-async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
+async function request<T>(
+  path: string,
+  signal?: AbortSignal,
+  timeoutMs = 45000,
+): Promise<T> {
   const response = await fetch(path, {
     signal: AbortSignal.any([
       ...(signal ? [signal] : []),
-      AbortSignal.timeout(45000),
+      AbortSignal.timeout(timeoutMs),
     ]),
     headers: { Accept: "application/json" },
   });
@@ -71,6 +75,7 @@ export interface FlowPulse extends FlowTrade {
 }
 export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
   const selectedKey = [...watchlist].sort().join(",");
+  const [reconnectEpoch, setReconnectEpoch] = useState(0);
 
   const [startedAt] = useState(Date.now);
   const [connections, setConnections] = useState<
@@ -79,6 +84,9 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
     binance: { since: null, gaps: 0 },
     hyperliquid: { since: null, gaps: 0 },
   });
+  const [streams, setStreams] = useState<
+    Record<"binance" | "hyperliquid", StreamStatus>
+  >({ binance: "connecting", hyperliquid: "connecting" });
   const snapshot = useQuery<CapitalSnapshot>({
     queryKey: ["capital-flow", "snapshot", selectedKey],
     queryFn: async ({ signal }) =>
@@ -88,16 +96,19 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
           signal,
         ),
       ),
-    refetchInterval: 60000,
-    staleTime: 25000,
-    retry: false,
+    // Streams drive live activity. REST is bootstrap/recovery, not a full-catalogue minute poll.
+    refetchInterval: Object.values(streams).every(
+      (s) => s === "connected" || s === "inactive",
+    )
+      ? false
+      : 120000,
+    staleTime: 60000,
+    retry: 1,
+    retryDelay: 3000,
   });
   const [trades, setTrades] = useState<FlowTrade[]>([]);
   const [pulses, setPulses] = useState<FlowPulse[]>([]);
   const [now, setNow] = useState(Date.now);
-  const [streams, setStreams] = useState<
-    Record<"binance" | "hyperliquid", StreamStatus>
-  >({ binance: "connecting", hyperliquid: "connecting" });
   const received = useRef(new Map<string, FlowTrade>());
   const animated = useRef(new Set<string>());
   const lastSeen = useRef(new Map<string, number>());
@@ -136,7 +147,7 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
         if (animated.current.size > 30000)
           animated.current = new Set(next.map((t) => t.id));
       } else setPulses((old) => old.filter((t) => clock - t.receivedAt < 4000));
-    }, 1000);
+    }, 500);
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
@@ -294,7 +305,7 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
       cleanups.forEach((fn) => fn());
       received.current.clear();
     };
-  }, [selectedKey]);
+  }, [selectedKey, reconnectEpoch]);
   return {
     trades,
     pulses,
@@ -304,6 +315,10 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
     lastSeen: lastSeen.current,
     startedAt,
     connections,
+    reconnect: () => {
+      setReconnectEpoch((n) => n + 1);
+      void snapshot.refetch();
+    },
   };
 }
 export function useWalletTrail(address: string, enabled: boolean) {
@@ -346,7 +361,7 @@ export function useTrackedWallets(enabled: boolean) {
 export function useRecordedSwaps(enabled: boolean) {
   return useQuery<import("../../../shared/onchain-flow").SwapSnapshot>({
     queryKey: ["capital-flow", "recorded-swaps"],
-    queryFn: ({ signal }) => request("/api/capital-flow/swaps", signal),
+    queryFn: ({ signal }) => request("/api/capital-flow/swaps", signal, 65000),
     enabled,
     refetchInterval: 90000,
     staleTime: 60000,

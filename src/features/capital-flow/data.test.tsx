@@ -113,3 +113,25 @@ it("backs off and rotates only documented Binance endpoints after a connection f
   expect(result.current.trades).toHaveLength(0);
   unmount();
 });
+
+it("manual reconnect replaces both sockets and keeps collected observations", async () => {
+  const { result, unmount } = renderHook(useCapitalFlow, { wrapper });
+  const [bn, hl] = PublicSocket.instances;
+  act(() => {
+    bn.onopen?.();
+    hl.onopen?.();
+  });
+  act(() =>
+    bn.message({
+      data: { s: "BTCUSDT", a: 15, p: "100", q: "2", m: false, T: Date.now() },
+    }),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(result.current.trades).toHaveLength(1);
+  act(() => result.current.reconnect());
+  expect(bn.close).toHaveBeenCalled();
+  expect(hl.close).toHaveBeenCalled();
+  expect(PublicSocket.instances).toHaveLength(4);
+  expect(result.current.trades).toHaveLength(1);
+  unmount();
+});

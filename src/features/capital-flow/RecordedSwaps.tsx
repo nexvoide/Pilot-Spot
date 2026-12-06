@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { TransferScene } from "./FlowRadar";
 import { SWAP_POOLS, type RecordedSwap } from "../../../shared/onchain-flow";
 import { useRecordedSwaps } from "./data";
 import {
@@ -14,60 +15,26 @@ import {
 const amount = (n: number) =>
   new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 }).format(n);
 function SwapReplay({ swap, cycle }: { swap: RecordedSwap; cycle: number }) {
-  const motion = useRef<SVGAnimateMotionElement>(null);
-  useEffect(() => {
-    if (cycle) motion.current?.beginElement?.();
-  }, [cycle, swap.id]);
   return (
-    <div className="fe-swap-replay">
-      <section>
-        <span>POOL RECEIVES</span>
-        <strong>
-          {amount(swap.fromAmount)} <em>{swap.from.symbol}</em>
-        </strong>
-        <p>{swap.from.description}</p>
-      </section>
-      <svg
-        viewBox="0 0 200 60"
-        aria-label={`${swap.from.symbol} exchanged for ${swap.to.symbol}`}
-      >
-        <defs>
-          <marker
-            id="fe-swap-arrow"
-            viewBox="0 0 10 10"
-            refX="9"
-            refY="5"
-            markerWidth="5"
-            markerHeight="5"
-            orient="auto-start-reverse"
-          >
-            <path d="M0 0l10 5-10 5" fill="#8adbbf" />
-          </marker>
-        </defs>
-        <path
-          d="M10 30H190"
-          stroke="#496f68"
-          strokeWidth="2"
-          markerEnd="url(#fe-swap-arrow)"
-        />
-        <circle r="5" fill="#b0efd7" opacity={cycle ? 1 : 0}>
-          <animateMotion
-            ref={motion}
-            begin="indefinite"
-            dur="2.5s"
-            path="M10 30H184"
-            fill="freeze"
-          />
-        </circle>
-      </svg>
-      <section>
-        <span>POOL SENDS</span>
-        <strong>
-          {amount(swap.toAmount)} <em>{swap.to.symbol}</em>
-        </strong>
-        <p>{swap.to.description}</p>
-      </section>
-    </div>
+    <TransferScene
+      kind="swap"
+      running={cycle > 0}
+      replay={cycle}
+      from={{
+        symbol: swap.from.symbol,
+        name: swap.from.description,
+        amount: amount(swap.fromAmount),
+        detail: "Exact pool input · rounded display",
+        color: "#c4a7ec",
+      }}
+      to={{
+        symbol: swap.to.symbol,
+        name: swap.to.description,
+        amount: amount(swap.toAmount),
+        detail: "Exact pool output · rounded display",
+        color: "#86e8c5",
+      }}
+    />
   );
 }
 export function RecordedSwaps() {
@@ -85,15 +52,14 @@ export function RecordedSwaps() {
       <div className="cf-section-heading">
         <div>
           <p className="cf-kicker">RECORDED CONVERSIONS · ETHEREUM</p>
-          <h2>Here, both sides of the exchange are visible.</h2>
+          <h2>Follow a verified conversion.</h2>
         </div>
         <span className="cf-tag">ON-CHAIN SWAP LOGS</span>
       </div>
       <p className="cf-description">
-        These are actual token conversions at three verified Uniswap pools.
-        Every record has an input token, an output token, pool amounts and a
-        transaction link. A router address does not establish who the investor
-        is.
+        Real Ethereum pool exchanges, with both assets and a transaction
+        receipt. Choose a record and replay its direction. Investor identity
+        remains unknown.
       </p>
       <div className="fe-swap-toolbar">
         <label>
@@ -124,8 +90,20 @@ export function RecordedSwaps() {
         >
           Refresh chain records
         </button>
-        <span className="fe-muted">90s refresh · Free public RPC</span>
+        <span className="fe-muted">Free Ethereum RPC · 90s refresh</span>
       </div>
+      {snapshot?.stale && <p className="cf-notice">{snapshot.message}</p>}
+      {snapshot?.diagnostics?.length ? (
+        <details className="fe-check-details">
+          <summary>Connection details</summary>
+          {snapshot.diagnostics.map((d, i) => (
+            <p className="fe-muted" key={i}>
+              {d.provider}: {d.stage} · {d.issue} ·{" "}
+              {(d.elapsedMs / 1000).toFixed(1)}s
+            </p>
+          ))}
+        </details>
+      ) : null}
       {result.isPending ? (
         <Empty loading title="Verifying pool conversions">
           Checking the chain, token identities, swap logs and canonical block
@@ -139,13 +117,26 @@ export function RecordedSwaps() {
             <div className="fe-chain-status">
               <span>
                 <strong>
-                  {snapshot.status === "ready"
-                    ? "Verified pool records"
-                    : snapshot.status === "partial"
-                      ? "Partial pool records"
-                      : "RPC unavailable"}
+                  {snapshot.stale
+                    ? "Older verified records"
+                    : snapshot.status === "ready"
+                      ? "Verified pool records"
+                      : snapshot.status === "partial"
+                        ? "Partial pool records"
+                        : "RPC unavailable"}
                 </strong>
-                <small>Checked {date(snapshot.asOf)}</small>
+                <small>
+                  Observed {date(snapshot.asOf)}
+                  {snapshot.checkedAt
+                    ? ` · Last refresh ${date(snapshot.checkedAt)}`
+                    : ""}
+                </small>
+                {snapshot.provider && (
+                  <small>
+                    Ethereum RPC ·{" "}
+                    {snapshot.provider === "nodely" ? "Nodely" : "PublicNode"}
+                  </small>
+                )}
               </span>
               <span>
                 <strong>{rows.length} conversions</strong>
@@ -366,7 +357,10 @@ export function RecordedSwaps() {
           </External>
         ))}
         <External href="https://ethereum.publicnode.com/">
-          Public RPC source
+          PublicNode RPC
+        </External>
+        <External href="https://nodely.io/docs/ethereum">
+          Nodely RPC & limits
         </External>
       </div>
     </section>

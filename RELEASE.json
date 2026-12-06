@@ -1,17 +1,22 @@
 {
   "product": "Candlelane",
-  "version": "0.7.0",
-  "heading": "Where is pressure shifting?",
-  "source_commit": "fbaf92a0d0e4042222ea78d232f013e12aad80a5",
-  "catalogue_assets": 38,
-  "max_simultaneous_watchlist": 18,
-  "categories": [
-    "Stocks",
-    "Bonds",
-    "Forex",
-    "Commodities",
-    "Cryptocurrency"
+  "version": "0.10.0",
+  "source_commit": "ae463a4bc6e60fa2319122831c2185d08ed7baf4",
+  "features": [
+    "Clear conditional Buy / Wait readings",
+    "Plain-English checks and price zones",
+    "Closed-candle trendlines on every supported timeframe",
+    "Official project news and fundamental context",
+    "Dated US Treasury yields for metals",
+    "2x motion and 500ms observed-trade delivery"
   ],
-  "recorded_swap_pools": 3,
-  "verification": "Production build passed; 280 tests passed with one pre-existing wallet-alert formatting assertion. Desktop and 390px/320px browser layouts checked; recorded RPC swaps, replay and pressure-route filtering verified."
+  "fundamental_coverage": "Verified project profiles: BTC, ETH, SOL, ZEC. Gold/Silver macro context. Other assets retain technical analysis and disclose limited project coverage.",
+  "data_limits": "Partial venue sample, derivative proxies outside crypto, TLT only for bonds. Estimated pressure is not proof of an institution moving funds between markets. Free sources can be delayed or unavailable.",
+  "validation": {
+    "focused_tests": "51 passed in final source workflow; build passed",
+    "full_suite": "300 passed, 1 pre-existing wallet-alert format assertion failed ($2M versus $2.00M)",
+    "browser": "Live local UI: ZEC news, Gold/Silver context, 1h/4h charts, trendlines, motion 1x/2x and pause/resume, 390px/320px widths; narrow-screen overflow repaired.",
+    "hosted": "V10 publication succeeded and rendered the new UI. Binance historical REST requests from the review Worker return provider location restriction (451 primary, 403 fallback); technical setup guidance correctly remains paused there. Official Zcash news worked locally; the hosted publisher fetch was unavailable. The live WebSocket flow map remains separately observable. The user Vercel deployment is not updated or verified by this review deployment."
+  },
+  "deployment": "Review Site publication is separate from your Vercel website. Deploy this source ZIP to update your own site; accept the PWA Update prompt."
 }

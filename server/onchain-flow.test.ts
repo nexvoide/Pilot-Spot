@@ -102,7 +102,8 @@ describe("recorded source/destination pool evidence", () => {
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (url, init) => {
         expect(String(url)).toBe("https://ethereum-rpc.publicnode.com");
-        const ops = JSON.parse(String(init?.body));
+        const input = JSON.parse(String(init?.body));
+        const ops = Array.isArray(input) ? input : [input];
         return new Response(
           JSON.stringify(
             ops.map((op: { id: string; method: string; params: unknown[] }) => {
@@ -157,6 +158,95 @@ describe("recorded source/destination pool evidence", () => {
     expect(a.swaps[0].time).toBe(timestamp * 1000);
     expect(a.toBlock! - a.fromBlock! + 1).toBe(120);
     expect(fetch).toHaveBeenCalled();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(a.asOf + 91000);
+    fetch.mockImplementation(
+      async () => new Response("unavailable", { status: 503 }),
+    );
+    const older = await getRecordedSwaps();
+    expect(older).toMatchObject({
+      status: "partial",
+      stale: true,
+      asOf: a.asOf,
+      checkedAt: a.asOf + 91000,
+    });
+    expect(older.swaps).toEqual(a.swaps);
+    const calls = fetch.mock.calls.length;
+    await getRecordedSwaps();
+    expect(fetch.mock.calls).toHaveLength(calls);
+    clock.mockReturnValue(a.asOf + 601000);
+    expect(await getRecordedSwaps()).toMatchObject({
+      status: "unavailable",
+      swaps: [],
+    });
+  });
+  it("fails over to a separately verified free provider with bounded batches and singleton responses", async () => {
+    vi.resetModules();
+    const { getRecordedSwaps } = await import("./onchain-flow.js");
+    let clock = Date.now();
+    const timestamp = Math.floor(clock / 1000) - 120;
+    vi.spyOn(Date, "now").mockImplementation(() => (clock += 3000));
+    const calls: { method: string }[][] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).includes("publicnode"))
+        return new Response("unavailable", { status: 503 });
+      expect(String(url)).toBe("https://eth.nodely.dev");
+      const input = JSON.parse(String(init?.body));
+      const ops = Array.isArray(input) ? input : [input];
+      calls.push(ops);
+      const rows = ops.map((op: { id: string; method: string }) => {
+        let result: unknown;
+        if (op.method === "eth_chainId") result = "0x1";
+        else if (op.method === "eth_blockNumber") result = "0x106";
+        else if (op.method === "eth_getLogs")
+          result =
+            op.id === "v2"
+              ? [log("v2", [10n ** 18n, 0n, 0n, 2n * 10n ** 18n])]
+              : [];
+        else if (op.method === "eth_call") {
+          const pool = SWAP_POOLS.find((p) => op.id.startsWith(p.id + ":"));
+          if (pool) {
+            const field = op.id.split(":")[1];
+            const address =
+              field === "token0"
+                ? pool.token0.address
+                : field === "token1"
+                  ? pool.token1.address
+                  : pool.factory;
+            result = "0x" + address.slice(2).padStart(64, "0");
+          } else {
+            const token = SWAP_POOLS.flatMap((p) => [p.token0, p.token1]).find(
+              (t) => t.address === op.id,
+            )!;
+            result = "0x" + token.decimals.toString(16).padStart(64, "0");
+          }
+        } else
+          result = {
+            hash: blockHash,
+            timestamp: "0x" + timestamp.toString(16),
+          };
+        return { jsonrpc: "2.0", id: op.id, result };
+      });
+      return new Response(
+        JSON.stringify(Array.isArray(input) ? rows : rows[0]),
+      );
+    });
+    const result = await getRecordedSwaps();
+    expect(result).toMatchObject({
+      status: "ready",
+      provider: "nodely",
+      swaps: [{ from: { symbol: "PAXG" }, to: { symbol: "WETH" } }],
+    });
+    expect(result.diagnostics?.[0]).toMatchObject({
+      provider: "publicnode",
+      stage: "pool identities",
+      issue: "Source HTTP 503.",
+    });
+    for (const ops of calls)
+      expect(ops.length).toBeLessThanOrEqual(
+        ops.some((op) => ["eth_call", "eth_getLogs"].includes(op.method))
+          ? 4
+          : 12,
+      );
   });
   it("returns no conversions if contract identity verification fails", async () => {
     vi.resetModules();
