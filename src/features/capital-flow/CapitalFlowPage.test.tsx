@@ -134,6 +134,9 @@ describe("one global market map", () => {
   });
   it("pauses motion without hiding the five-market view or stopping data updates", () => {
     render(<CapitalFlowPage />);
+    expect(
+      screen.queryByRole("button", { name: /Motion [12]/ }),
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Pause motion" }));
     expect(
       screen.getByRole("button", { name: "Resume motion" }),
@@ -174,6 +177,9 @@ describe("individual market animation", () => {
     expect(
       screen.getByRole("heading", { name: "Inside Crypto" }),
     ).toHaveFocus();
+    expect(
+      screen.queryByRole("button", { name: /Motion [12]/ }),
+    ).not.toBeInTheDocument();
     expect(
       within(screen.getByLabelText("Within-market connections")).getAllByRole(
         "button",

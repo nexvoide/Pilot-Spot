@@ -13,6 +13,7 @@ import {
 } from "../../../shared/capital-flow";
 import { age, compact, marketPrice, signed, time } from "./EvidencePanels";
 import { FlowBeams } from "./FlowBeams";
+import { useStableFlowRoutes } from "./use-flow-routes";
 import {
   assetPosition,
   assetPressure,
@@ -40,7 +41,8 @@ interface Props {
   shown: MarketActivity[];
   now: number;
   paused: boolean;
-  speed: number;
+  contextActivity: MarketActivity[];
+  limitedMarkets: string[];
   connected: boolean;
   onMarketChange: (group: FlowGroup) => void;
 }
@@ -50,17 +52,38 @@ export function AssetFlowMap({
   shown,
   now,
   paused,
-  speed,
+  contextActivity,
+  limitedMarkets,
   connected,
   onMarketChange,
 }: Props) {
   const [focused, setFocused] = useState<string | null>(null);
   const [picked, setPicked] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
-  const routes = useMemo(
-    () => intraMarketRoutes(activity, now, group, focused),
-    [activity, now, group, focused],
+  const candidates = useMemo(
+    () =>
+      intraMarketRoutes(
+        activity.filter((a) => !limitedMarkets.includes(a.market.id)),
+        now,
+        group,
+        focused,
+        100,
+      ),
+    [activity, limitedMarkets, now, group, focused],
   );
+  const continuing = useMemo(
+    () =>
+      intraMarketRoutes(
+        activity.filter((a) => !limitedMarkets.includes(a.market.id)),
+        now,
+        group,
+        focused,
+        100,
+        0.12,
+      ),
+    [activity, limitedMarkets, now, group, focused],
+  );
+  const routes = useStableFlowRoutes(candidates, true, continuing);
   const current = routes.find((r) => assetRouteKey(r) === picked) ?? routes[0];
   useEffect(() => {
     if (current && assetRouteKey(current) !== picked)
@@ -128,7 +151,9 @@ export function AssetFlowMap({
           focused={focused}
           assetMode
           paused={paused}
-          speed={speed}
+          contextActivity={contextActivity}
+          now={now}
+          listening={connected}
         />
         <div className="mm-map-center am-map-center" aria-hidden="true">
           <span>INSIDE</span>
@@ -191,7 +216,11 @@ export function AssetFlowMap({
                 <span>→</span>
                 {current.to.market.ticker}
               </strong>
-              <span>Concurrent pressure · estimated connection</span>
+              <span>
+                {current.strength < 0.2
+                  ? "Pressure easing · direction still opposing"
+                  : "Concurrent pressure · estimated connection"}
+              </span>
             </>
           ) : (
             <>

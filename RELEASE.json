@@ -1,31 +1,23 @@
 {
   "product": "Candlelane",
-  "version": "0.11.0",
-  "source_commit": "bf9ff1a69f6227c60c2c7ecf3d8a8bd0b0e61916",
-  "feature": "Individual market asset-flow maps",
+  "version": "0.12.0",
+  "feature": "Continuous automatic motion and rolling flow accounting",
+  "source_commit": "5cc9759ed3c2f4e274055ced9724c754ddd852b3",
   "routes": [
     "/world-economy",
     "/world-economy?market=crypto",
-    "/world-economy?market=stocks",
-    "/world-economy?market=commodities",
-    "/world-economy?market=forex",
-    "/world-economy?market=bonds"
+    "/capital-flow"
   ],
-  "instructions": "Click a global market card, then an asset to focus its eligible connections. Use All markets to return. Deploy this ZIP to update your own Vercel site; the ChatGPT review Site is separate. Look for FLOW MAP V11 and accept the PWA Update prompt if shown.",
-  "coverage": {
-    "crypto": "12 Binance spot assets",
-    "stocks": "16 trade.xyz equity/index perpetual proxies",
-    "commodities": "6 trade.xyz metal/energy perpetual proxies",
-    "forex": "3 currency-pair perpetual proxies",
-    "bonds": "TLT only; no within-market comparison can be drawn"
-  },
-  "data_limits": "Arrows compare concurrent opposing pressure in overlapping public trade samples, not the same investor, a matched cash transfer, or verified institutional flows. Old/missing samples never create arrows. Non-crypto underlying markets may be closed while derivative trading continues.",
   "validation": {
-    "focused": "32 capital-flow checks passed in the final source workflow",
-    "build": "Production TypeScript, Vite and Worker build passed",
-    "full_suite": "317 passed, one pre-existing wallet-alert formatting assertion failed ($2M versus $2.00M)",
-    "browser": "Live local Crypto connections and asset inspection, Stocks network, TLT-only state, all-market navigation; 16 desktop stock nodes had no overlaps; Crypto/Stocks fit 390px and 320px views without horizontal overflow."
+    "focused_flow_tests_passed": 59,
+    "production_build": "passed",
+    "full_suite": {
+      "passed": 335,
+      "failed": 1,
+      "known_existing_failure": "server/wallet-alerts.test.ts:137 expects $2.00M; unchanged formatter returns $2M"
+    },
+    "browser_preview": "Live Crypto and global routes, asset selection, pause/resume and ongoing data collection verified."
   },
-  "existing_hosting_limit": "Binance historical REST requests are rejected from the review Worker hosting location; the separate technical-analysis page pauses guidance there. V11 does not bypass this restriction. The flow map uses independent direct public WebSocket streams. Your Vercel deployment is not updated automatically.",
-  "whatsapp": "No WhatsApp alerts were added; that work was deferred."
+  "flow_limit": "Concurrent venue trading pressure estimates, not verified institutional transfers. Non-crypto assets are perpetual proxies. TLT is the only bond proxy.",
+  "deployment_note": "The ChatGPT Site and pilotspot.vercel.app are separate deployments. Deploy this source ZIP to update Vercel; accept the PWA Update prompt for FLOW MAP V12."
 }

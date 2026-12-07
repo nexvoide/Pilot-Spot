@@ -6,6 +6,7 @@ import { useCapitalFlow } from "./data";
 
 class PublicSocket {
   static OPEN = 1;
+  static CLOSED = 3;
   static instances: PublicSocket[] = [];
   readyState = 1;
   onopen: (() => void) | null = null;
@@ -133,5 +134,86 @@ it("manual reconnect replaces both sockets and keeps collected observations", as
   expect(hl.close).toHaveBeenCalled();
   expect(PublicSocket.instances).toHaveLength(4);
   expect(result.current.trades).toHaveLength(1);
+  unmount();
+});
+
+it("publishes within 250ms and retains full busy-market accounting outside the raw buffer", async () => {
+  const { result, unmount } = renderHook(useCapitalFlow, { wrapper });
+  const bn = PublicSocket.instances[0];
+  act(() => bn.onopen?.());
+  const clock = Date.now();
+  act(() => {
+    for (let i = 0; i < 1600; i++)
+      bn.message({
+        data: {
+          s: "BTCUSDT",
+          a: i + 1,
+          p: "100",
+          q: "2",
+          m: true,
+          T: clock - 30000 + Math.floor((i * 29000) / 1600),
+        },
+      });
+  });
+  await act(() => vi.advanceTimersByTimeAsync(250));
+  expect(result.current.trades.filter((t) => t.market === "btc")).toHaveLength(
+    900,
+  );
+  expect(result.current.activity[0].count).toBe(1600);
+  expect(result.current.activity[0].sells).toBe(320000);
+  act(() =>
+    bn.message({
+      data: {
+        s: "BTCUSDT",
+        a: 1600,
+        p: "100",
+        q: "2",
+        m: true,
+        T: clock - 1000,
+      },
+    }),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(250));
+  expect(result.current.activity[0].count).toBe(1600);
+  unmount();
+});
+
+it("keeps quiet Hyperliquid feeds alive with heartbeats without turning pongs into trades", async () => {
+  const { result, unmount } = renderHook(useCapitalFlow, { wrapper });
+  const [bn, hl] = PublicSocket.instances;
+  act(() => {
+    bn.onopen?.();
+    hl.onopen?.();
+  });
+  for (let i = 0; i < 3; i++) {
+    await act(() => vi.advanceTimersByTimeAsync(25000));
+    act(() => {
+      hl.message({ channel: "pong" });
+      bn.message({ data: {} });
+    });
+  }
+  expect(hl.send).toHaveBeenCalledWith(JSON.stringify({ method: "ping" }));
+  expect(hl.close).not.toHaveBeenCalled();
+  expect(result.current.activity.every((a) => a.count === 0)).toBe(true);
+  unmount();
+});
+
+it("reopens a dead socket when the browser comes online and ignores late old-socket messages", async () => {
+  const { result, unmount } = renderHook(useCapitalFlow, { wrapper });
+  const old = PublicSocket.instances[0];
+  act(() => old.close());
+  act(() => window.dispatchEvent(new Event("online")));
+  expect(PublicSocket.instances).toHaveLength(3);
+  const next = PublicSocket.instances[2];
+  act(() => {
+    next.onopen?.();
+    old.message({
+      data: { s: "BTCUSDT", a: 55, p: "100", q: "2", m: false, T: Date.now() },
+    });
+  });
+  await act(() => vi.advanceTimersByTimeAsync(250));
+  expect(result.current.activity[0].count).toBe(0);
+  await act(() => vi.advanceTimersByTimeAsync(2500));
+  expect(PublicSocket.instances).toHaveLength(3);
   unmount();
 });

@@ -19,6 +19,8 @@ import { AssetFlowMap } from "./AssetFlowMap";
 import { age, signed, time } from "./EvidencePanels";
 import { useCapitalFlow } from "./data";
 import { readMarketMemory, rememberMarkets } from "./market-memory";
+import { flowRouteKey } from "./flow-motion";
+import { useStableFlowRoutes } from "./use-flow-routes";
 import "./market-map.css";
 
 const ALL = FLOW_MARKETS.map((m) => m.id);
@@ -45,7 +47,11 @@ const point = (id: FlowGroup, narrow: boolean) => {
   };
   return (narrow ? mobile : desktop)[id];
 };
-export function mapRoutes(activity: MarketActivity[], now: number) {
+export function mapRoutes(
+  activity: MarketActivity[],
+  now: number,
+  minimumImbalance = 0.2,
+) {
   const net = new Map(
     FLOW_GROUPS.map((g) => [
       g.id,
@@ -58,45 +64,54 @@ export function mapRoutes(activity: MarketActivity[], now: number) {
     ]),
   );
   const seen = new Set<string>();
-  return rotationSignals(activity, now)
-    .filter((s) => {
-      const from = s.from.market.group,
-        to = s.to.market.group,
-        key = from + "/" + to;
-      if (
-        from === to ||
-        (net.get(from) ?? 0) >= 0 ||
-        (net.get(to) ?? 0) <= 0 ||
-        seen.has(key)
-      )
-        return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, 6);
+  return rotationSignals(activity, now, minimumImbalance).filter((s) => {
+    const from = s.from.market.group,
+      to = s.to.market.group,
+      key = from + "/" + to;
+    if (
+      from === to ||
+      (net.get(from) ?? 0) >= 0 ||
+      (net.get(to) ?? 0) <= 0 ||
+      seen.has(key)
+    )
+      return false;
+    seen.add(key);
+    return true;
+  });
 }
 export function MarketFlowMap() {
   const feed = useCapitalFlow(ALL),
     now = feed.now;
   const activity = useMemo(
-    () => flowActivity(feed.trades, now, 300000),
-    [feed.trades, now],
+    () => feed.activity ?? flowActivity(feed.trades, now, 60_000),
+    [feed.activity, feed.trades, now],
   );
-  const routes = useMemo(() => mapRoutes(activity, now), [activity, now]);
+  const contextActivity = feed.contextActivity ?? activity;
+  const signalActivity = useMemo(
+    () =>
+      activity.filter(
+        (a) =>
+          !feed.limitedMarkets?.includes(a.market.id) &&
+          feed.streams[a.market.venue] === "connected",
+      ),
+    [activity, feed.limitedMarkets, feed.streams],
+  );
+  const candidates = useMemo(
+    () => mapRoutes(signalActivity, now),
+    [signalActivity, now],
+  );
+  const continuing = useMemo(
+    () => mapRoutes(signalActivity, now, 0.12),
+    [signalActivity, now],
+  );
+  const routes = useStableFlowRoutes(candidates, false, continuing);
   const [picked, setPicked] = useState("");
-  const current =
-    routes.find((r) => r.from.market.id + "/" + r.to.market.id === picked) ??
-    routes[0];
+  const current = routes.find((r) => flowRouteKey(r) === picked) ?? routes[0];
   useEffect(() => {
-    if (
-      routes.length &&
-      !routes.some((r) => r.from.market.id + "/" + r.to.market.id === picked)
-    )
-      setPicked(routes[0].from.market.id + "/" + routes[0].to.market.id);
+    if (routes.length && !routes.some((r) => flowRouteKey(r) === picked))
+      setPicked(flowRouteKey(routes[0]));
   }, [routes, picked]);
-  const selected = current
-    ? current.from.market.id + "/" + current.to.market.id
-    : "";
+  const selected = current ? flowRouteKey(current) : "";
   const [params, setParams] = useSearchParams();
   const focused =
     FLOW_GROUPS.find((g) => g.id === params.get("market"))?.id ?? null;
@@ -118,7 +133,6 @@ export function MarketFlowMap() {
     previousMarket.current = focused;
   }, [focused]);
   const [paused, setPaused] = useState(false);
-  const [speed, setSpeed] = useState(2);
   const [memory, setMemory] = useState(() => readMarketMemory(Date.now()));
   const lastSave = useRef(0);
   useEffect(() => {
@@ -127,9 +141,9 @@ export function MarketFlowMap() {
       activity.some((a) => a.last !== null && now - a.last < 60000)
     ) {
       lastSave.current = now;
-      setMemory((old) => rememberMarkets(old, activity, now));
+      setMemory((old) => rememberMarkets(old, contextActivity, now));
     }
-  }, [activity, now]);
+  }, [activity, contextActivity, now]);
   const shown = activity.map((a) =>
     a.count ? a : (memory.find((b) => b.market.id === a.market.id) ?? a),
   );
@@ -140,7 +154,11 @@ export function MarketFlowMap() {
   );
   const fresh = activity.filter(
     (a) =>
-      visibleIDs.has(a.market.id) && a.last !== null && now - a.last < 60000,
+      visibleIDs.has(a.market.id) &&
+      feed.streams[a.market.venue] === "connected" &&
+      a.last !== null &&
+      a.last <= now &&
+      now - a.last < 60000,
   ).length;
   const last = shown
     .filter((a) => visibleIDs.has(a.market.id))
@@ -149,7 +167,11 @@ export function MarketFlowMap() {
     const rows = shown.filter((a) => a.market.group === g.id),
       live = activity.filter(
         (a) =>
-          a.market.group === g.id && a.last !== null && now - a.last < 60000,
+          a.market.group === g.id &&
+          feed.streams[a.market.venue] === "connected" &&
+          a.last !== null &&
+          a.last <= now &&
+          now - a.last < 60000,
       );
     const eligible = live.filter(
       (a) =>
@@ -187,7 +209,7 @@ export function MarketFlowMap() {
           <h1>{focused ? `${groupName(focused)} flow.` : "Market flow."}</h1>
         </div>
         <div>
-          <span className="mm-release">FLOW MAP V11</span>
+          <span className="mm-release">FLOW MAP V12</span>
           <span className="mm-status">
             <i className={fresh ? "is-live" : ""} />
             {fresh
@@ -218,26 +240,20 @@ export function MarketFlowMap() {
                   All markets
                 </button>
                 <strong>{groupName(activeGroup.id)} · inside the market</strong>
-                <span>{activeGroup.rows.length} assets · 5-minute sample</span>
+                <span>
+                  {activeGroup.rows.length} assets · 60-second pressure
+                </span>
               </>
             ) : (
               <>
                 <strong>Estimated market rotation</strong>
                 <span>
-                  Five markets · {ALL.length} assets · 5-minute sample
+                  Five markets · {ALL.length} assets · 60-second pressure
                 </span>
               </>
             )}
           </div>
           <div className="mm-motion-controls">
-            <button
-              type="button"
-              onClick={() => setSpeed(speed === 2 ? 1 : 2)}
-              aria-pressed={speed === 2}
-              title="Visual speed only; trade data is unchanged"
-            >
-              {speed === 2 ? "Motion 2×" : "Motion 1×"}
-            </button>
             <button
               type="button"
               onClick={() => setPaused(!paused)}
@@ -248,17 +264,17 @@ export function MarketFlowMap() {
           </div>
         </div>
         <div className="mm-live-explainer">
-          <span>WebSocket feeds · screen updates twice a second</span>
+          <span>Automatic pace · stronger pressure moves faster</span>
           <details>
             <summary>
               {focused
                 ? "How to read asset connections"
-                : "Why is a market still?"}
+                : "How the motion works"}
             </summary>
             <p>
               {focused
-                ? "Connections compare sell-led activity in one asset with buy-led activity in another during overlapping samples. They do not trace the same investor or a matched transfer. Select a card to focus its connections. Old samples remain dated and never create live arrows."
-                : "A lit border means its feed is connected. Moving arrows need fresh, overlapping buy and sell activity. Forex and US bonds can be quiet on this proxy venue, especially over a weekend. An old sample stays dated; it is not replayed as a live money transfer. Changing motion speed does not change the data."}
+                ? "Faster beams mean stronger recent pressure relative to each asset’s own five-minute trading baseline. Connections compare overlapping sell-led and buy-led activity in the last 60 seconds; they do not trace the same investor. A gentle orbit means the feed is being monitored, even when there is no qualifying direction."
+                : "Stronger recent pressure makes a beam travel faster; easing pressure slows it smoothly. The gentle orbit means monitoring, not money moving. Arrows require fresh, overlapping buying and selling. Quiet markets, closed underlying exchanges or a disconnected feed cannot establish a live transfer."}
             </p>
           </details>
         </div>
@@ -266,11 +282,12 @@ export function MarketFlowMap() {
           <AssetFlowMap
             key={activeGroup.id}
             group={activeGroup.id}
-            activity={activity}
+            activity={signalActivity}
             shown={shown}
             now={now}
             paused={paused}
-            speed={speed}
+            contextActivity={contextActivity}
+            limitedMarkets={feed.limitedMarkets ?? []}
             connected={
               feed.streams[
                 activeGroup.id === "crypto" ? "binance" : "hyperliquid"
@@ -290,7 +307,11 @@ export function MarketFlowMap() {
                 }
                 paused={paused}
                 focused={focused}
-                speed={speed}
+                contextActivity={contextActivity}
+                now={now}
+                listening={Object.values(feed.streams).some(
+                  (s) => s === "connected",
+                )}
               />
               <div className="mm-map-center" aria-hidden="true">
                 <span>GLOBAL</span>
@@ -378,7 +399,11 @@ export function MarketFlowMap() {
                       {current.from.market.ticker} <span>→</span>{" "}
                       {current.to.market.ticker}
                     </strong>
-                    <small>Highlighted pressure estimate</small>
+                    <small>
+                      {current.strength < 0.2
+                        ? "Pressure easing · direction still opposing"
+                        : "Highlighted pressure estimate"}
+                    </small>
                   </>
                 ) : (
                   <>
@@ -435,7 +460,7 @@ export function MarketFlowMap() {
                   aria-label="Market connections"
                 >
                   {routes.map((r) => {
-                    const id = r.from.market.id + "/" + r.to.market.id;
+                    const id = flowRouteKey(r);
                     return (
                       <button
                         key={id}
@@ -465,29 +490,29 @@ export function MarketFlowMap() {
         )}
         <footer className="mm-map-footer">
           <span>
-            {feed.trades
-              .filter(
-                (t) =>
-                  visibleIDs.has(t.market) &&
-                  t.time >= now - 300000 &&
-                  t.time <= now,
-              )
-              .length.toLocaleString()}{" "}
-            observed executions ·{" "}
+            {contextActivity
+              .filter((a) => visibleIDs.has(a.market.id))
+              .reduce((n, a) => n + a.count, 0)
+              .toLocaleString()}{" "}
+            observed trade events in 5m ·{" "}
             {last ? `Latest ${time(last)}` : "Collecting observations"}
           </span>
           <details>
             <summary>About this map</summary>
             <p>
               Click a market to compare its tracked assets. Both the world view
-              and the asset view use the same live trade samples. Arrows
-              estimate rotation from opposing trade pressure, not a verified
-              transfer by the same investor. Amounts are buy-initiated minus
-              sell-initiated trading in a partial sample. Stocks, US bonds,
-              Forex and commodities use perpetual-contract proxies; US bonds
-              currently cover TLT only. USD/JPY buying favours USD relative to
-              JPY. Quiet or delayed markets keep their last observed timestamp
-              and do not create live arrows. No paid API is required.
+              and the asset view use the same live trade samples. Pressure uses
+              the last 60 seconds; activity is retained in one-second buckets
+              for five minutes. Animation pace follows pressure relative to each
+              asset’s own baseline, not a universal dollar scale. A monitoring
+              orbit is not a flow signal. Arrows estimate rotation from opposing
+              trade pressure, not a verified transfer by the same investor.
+              Amounts are buy-initiated minus sell-initiated trading in a
+              partial sample. Stocks, US bonds, Forex and commodities use
+              perpetual-contract proxies; US bonds currently cover TLT only.
+              USD/JPY buying favours USD relative to JPY. Quiet or delayed
+              markets keep their last observed timestamp and do not create live
+              arrows. No paid API is required.
             </p>
           </details>
         </footer>

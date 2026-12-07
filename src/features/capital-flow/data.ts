@@ -12,6 +12,7 @@ import {
   type InstitutionReport,
   type WalletTrail,
 } from "../../../shared/capital-flow";
+import { FlowWindow } from "../../../shared/flow-window";
 
 const tradeSchema = z.object({
   id: z.string(),
@@ -109,19 +110,46 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
   const [trades, setTrades] = useState<FlowTrade[]>([]);
   const [pulses, setPulses] = useState<FlowPulse[]>([]);
   const [now, setNow] = useState(Date.now);
+  const ledger = useRef<FlowWindow | null>(null);
+  if (!ledger.current) ledger.current = new FlowWindow();
+  const [activity, setActivity] = useState(() =>
+    ledger.current!.activity(Date.now(), 60_000),
+  );
+  const [contextActivity, setContextActivity] = useState(() =>
+    ledger.current!.activity(Date.now()),
+  );
+  const [limitedMarkets, setLimitedMarkets] = useState<string[]>([]);
   const received = useRef(new Map<string, FlowTrade>());
   const animated = useRef(new Set<string>());
   const lastSeen = useRef(new Map<string, number>());
+  const repairedGaps = useRef({ binance: 0, hyperliquid: 0 });
   useEffect(() => {
-    if (snapshot.data)
-      setTrades((old) =>
-        mergeFlowTrades(old, snapshot.data!.trades, Date.now()),
-      );
+    let repair = false;
+    for (const venue of ["binance", "hyperliquid"] as const) {
+      const c = connections[venue];
+      if (c.since !== null && c.gaps > repairedGaps.current[venue]) {
+        repairedGaps.current[venue] = c.gaps;
+        repair = true;
+      }
+    }
+    if (repair) void snapshot.refetch();
+  }, [connections, snapshot.refetch]);
+  useEffect(() => {
+    if (snapshot.data) {
+      const clock = Date.now();
+      ledger.current!.ingest(snapshot.data.trades, clock);
+      setTrades((old) => mergeFlowTrades(old, snapshot.data!.trades, clock));
+      setActivity(ledger.current!.activity(clock, 60_000));
+      setContextActivity(ledger.current!.activity(clock));
+    }
   }, [snapshot.data]);
   useEffect(() => {
     const timer = setInterval(() => {
       const clock = Date.now();
       setNow(clock);
+      setActivity(ledger.current!.activity(clock, 60_000));
+      setContextActivity(ledger.current!.activity(clock));
+      setLimitedMarkets(ledger.current!.limitedMarkets(clock));
       const next = [...received.current.values()];
       received.current.clear();
       if (next.length) {
@@ -147,7 +175,7 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
         if (animated.current.size > 30000)
           animated.current = new Set(next.map((t) => t.id));
       } else setPulses((old) => old.filter((t) => clock - t.receivedAt < 4000));
-    }, 500);
+    }, 250);
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
@@ -157,8 +185,12 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
       .split(",")
       .map((id) => FLOW_MARKETS.find((m) => m.id === id)!)
       .filter(Boolean);
+    const bySymbol = new Map(markets.map((m) => [m.symbol, m]));
     const cleanups: (() => void)[] = [];
     const enqueue = (trade: FlowTrade) => {
+      // Account before the display queue is bounded. Replayed subscription or
+      // recovery executions are rejected by the rolling ledger, not counted twice.
+      if (!ledger.current!.ingest([trade], Date.now()).length) return;
       // Hidden tabs can throttle timers while their socket still receives data.
       // Keep that queue bounded too; the UI always labels observations as partial.
       if (!received.current.has(trade.id) && received.current.size >= 36000)
@@ -175,6 +207,7 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
       let reconnect: ReturnType<typeof setTimeout> | undefined;
       let ping: ReturnType<typeof setInterval> | undefined;
       let watchdog: ReturnType<typeof setTimeout> | undefined;
+      let lastMessage = Date.now();
       const initial = new Set<string>();
       const update = (status: StreamStatus) => {
         if (!disposed) setStreams((old) => ({ ...old, [venue]: status }));
@@ -204,12 +237,17 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
           );
           return;
         }
-        watchdog = setTimeout(() => socket?.close(), 15000);
-        socket.onopen = () => {
+        const ws = socket;
+        lastMessage = Date.now();
+        watchdog = setTimeout(() => ws.close(), 15000);
+        ws.onopen = () => {
+          if (socket !== ws) return;
           if (disposed) {
-            socket?.close();
+            ws.close();
             return;
           }
+          clearTimeout(watchdog);
+          watchdog = setTimeout(() => ws.close(), 60_000);
           update("connected");
           setConnections((old) => ({
             ...old,
@@ -217,44 +255,45 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
           }));
           if (venue === "hyperliquid") {
             for (const m of markets.filter((m) => m.venue === venue))
-              socket?.send(
+              ws.send(
                 JSON.stringify({
                   method: "subscribe",
                   subscription: { type: "trades", coin: m.symbol },
                 }),
               );
             ping = setInterval(() => {
-              if (socket?.readyState === WebSocket.OPEN)
-                socket.send(JSON.stringify({ method: "ping" }));
+              if (ws.readyState === WebSocket.OPEN)
+                ws.send(JSON.stringify({ method: "ping" }));
             }, 25000);
           }
         };
-        socket.onmessage = (event) => {
-          if (disposed) return;
+        ws.onmessage = (event) => {
+          if (disposed || socket !== ws) return;
+          lastMessage = Date.now();
           clearTimeout(watchdog);
-          watchdog = setTimeout(() => socket?.close(), 60000);
+          watchdog = setTimeout(() => ws.close(), 60000);
           failures = 0;
           try {
             const packet = JSON.parse(String(event.data));
             if (venue === "binance") {
               const raw = packet.data ?? packet;
-              const m = markets.find(
-                (m) => m.symbol === raw.s && m.venue === venue,
-              );
-              const trade = m && binanceFlowTrade(raw, m);
+              const m = bySymbol.get(raw.s);
+              const trade = m?.venue === venue && binanceFlowTrade(raw, m);
               if (trade) {
                 enqueue(trade);
-                lastSeen.current.set(trade.market, Date.now());
+                lastSeen.current.set(
+                  trade.market,
+                  Math.max(lastSeen.current.get(trade.market) ?? 0, trade.time),
+                );
               }
             } else if (
               packet.channel === "trades" &&
               Array.isArray(packet.data)
             ) {
               for (const raw of packet.data) {
-                const m = markets.find(
-                  (m) => m.symbol === raw.coin && m.venue === venue,
-                );
-                const trade = m && hyperliquidFlowTrade(raw, m);
+                const m = bySymbol.get(raw.coin);
+                const trade =
+                  m?.venue === venue && hyperliquidFlowTrade(raw, m);
                 if (!trade) continue;
                 // The first batch after a subscription is history, not a new animation event.
                 if (!initial.has(trade.market)) {
@@ -265,15 +304,19 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
                   initial.add(trade.market);
                 }
                 enqueue(trade);
-                lastSeen.current.set(trade.market, Date.now());
+                lastSeen.current.set(
+                  trade.market,
+                  Math.max(lastSeen.current.get(trade.market) ?? 0, trade.time),
+                );
               }
             }
           } catch {
             /* Invalid messages cannot become activity or rotation signals. */
           }
         };
-        socket.onerror = () => socket?.close();
-        socket.onclose = () => {
+        ws.onerror = () => ws.close();
+        ws.onclose = () => {
+          if (socket !== ws) return;
           clearInterval(ping);
           clearTimeout(watchdog);
           if (!disposed) {
@@ -289,13 +332,32 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
           }
         };
       }
+      const recover = () => {
+        if (
+          disposed ||
+          document.hidden ||
+          (typeof navigator !== "undefined" && navigator.onLine === false)
+        )
+          return;
+        if (!socket || socket.readyState === WebSocket.CLOSED) {
+          clearTimeout(reconnect);
+          connect();
+        } else if (Date.now() - lastMessage > 45_000) socket.close();
+      };
+      window.addEventListener("online", recover);
+      document.addEventListener("visibilitychange", recover);
       connect();
       cleanups.push(() => {
+        window.removeEventListener("online", recover);
+        document.removeEventListener("visibilitychange", recover);
         clearTimeout(reconnect);
         clearTimeout(watchdog);
         clearInterval(ping);
         if (socket) {
           socket.onclose = null;
+          socket.onmessage = null;
+          socket.onerror = null;
+          socket.onopen = null;
           socket.close();
         }
       });
@@ -309,6 +371,9 @@ export function useCapitalFlow(watchlist: string[] = DEFAULT_FLOW_WATCHLIST) {
   return {
     trades,
     pulses,
+    activity,
+    contextActivity,
+    limitedMarkets,
     now,
     streams,
     snapshot,

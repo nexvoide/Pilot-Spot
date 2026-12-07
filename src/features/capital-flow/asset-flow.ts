@@ -13,19 +13,22 @@ export function intraMarketRoutes(
   now: number,
   group: FlowGroup,
   asset: string | null = null,
+  limit = 6,
+  minimumImbalance = 0.2,
 ) {
   return rotationSignals(
     activity.filter(
       (a) => a.market.group === group && a.last !== null && a.last <= now,
     ),
     now,
+    minimumImbalance,
   )
     .filter(
       (r) =>
         r.from.market.id !== r.to.market.id &&
         (!asset || r.from.market.id === asset || r.to.market.id === asset),
     )
-    .slice(0, 6);
+    .slice(0, limit);
 }
 export type AssetPressure =
   "buy" | "sell" | "balanced" | "building" | "old" | "empty";

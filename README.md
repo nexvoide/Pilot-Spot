@@ -1,15 +1,24 @@
-# Candlelane — Market workspace v9
+# Candlelane — Market workspace v12
+
+## V12: continuous, automatic flow motion
+
+Both the world map and each market's asset network now use one persistent animation loop. Connection identity and packet progress survive live updates, selection changes and ranking changes. Speed eases automatically with the recent pressure relative to each endpoint's own five-minute trading baseline. There is no manual 1x/2x speed control; Pause remains available.
+
+Live direction uses a rolling 60-second sample, refreshed every 250ms. A five-minute one-second aggregation ledger retains observed count and notional independently of the 900-print raw display buffer. Stable provider IDs deduplicate bootstrap and reconnect history. Connections start above opposing 20% imbalance and may ease to 12% before ending, with the same eight-trade, 10k-notional, freshness and 15-second overlapping-sample checks. Old or disconnected observations cannot keep a direction alive.
+
+A neutral orbit remains animated while feeds are connected, even without a qualifying direction. That orbit means monitoring, not a money transfer. Hidden/offscreen views, reduced-motion preferences and Pause deliberately suspend motion; data collection remains independent. Source outages, a quiet proxy venue or an underlying closed market do not justify fabricated arrows.
+
+Look for **FLOW MAP V12**. The full updated source is included for your separate Vercel deployment. See CAPITAL_FLOW.md for coverage and limits.
 
 ## V11: animated flows inside each market
 
 Click any market in the global map to open its asset network. Crypto shows the tracked coins, stocks show equity/index proxies, and commodities/Forex show their tracked contracts. Select an asset to focus its eligible connections and inspect its buy/sell sample; use **All markets** to return. The market is encoded in the URL, for example `/world-economy?market=crypto`, so refresh, sharing and browser back/forward preserve market navigation.
 
-The asset view uses the same 38 subscriptions and five-minute sample as the global view. It adds no paid API or extra streaming subscription. A separate within-market comparison prevents the whole category's net pressure from hiding internal opposing activity. At most six eligible connections are displayed. Cached old observations can label cards but cannot make live arrows.
+The asset view uses the same 38 subscriptions and rolling pressure engine as the global view. It adds no paid API or extra streaming subscription. A separate within-market comparison prevents the whole category's net pressure from hiding internal opposing activity. At most six eligible connections are displayed. Cached old observations can label cards but cannot make live arrows.
 
 An arrow such as BTC to ZEC compares overlapping sell-led BTC activity with buy-led ZEC activity. It does **not** identify the same investor, measure a matched transfer or prove institutional rotation. Non-crypto assets remain Hyperliquid/trade.xyz perpetual proxies; their underlying markets may be closed. The bond feed currently tracks TLT only, so that view explicitly shows no within-market comparison.
 
-Look for **FLOW MAP V11** after deploying. This ZIP includes the V10 analysis changes too. The existing review-host restriction on Binance historical REST data remains; it does not supply fabricated candle history or bypass provider restrictions. The asset map's direct public WebSocket feed is independent from that history endpoint. WhatsApp alerts are not part of this update.
-
+The asset networks are included in **FLOW MAP V12**. This ZIP includes the V10 analysis changes too. The existing review-host restriction on Binance historical REST data remains; it does not supply fabricated candle history or bypass provider restrictions. The asset map's direct public WebSocket feed is independent from that history endpoint. WhatsApp alerts are not part of this update.
 
 ## V10: clearer analysis and faster market motion
 
@@ -19,17 +28,16 @@ Look for **FLOW MAP V11** after deploying. This ZIP includes the V10 analysis ch
 - Automatic rising-support and falling-resistance trendlines recalculate for 5m, 15m, 1h, 4h and daily charts. Only closed candles and confirmed price turns are used. Missing history, a material break, or insufficient evidence means no line is drawn.
 - **Fundamentals & news** includes sourced project/use/supply context for BTC, ETH, SOL and ZEC, official publisher feeds where reachable, Binance venue activity and separate leverage context. Other assets keep technical analysis and clearly state their limited project coverage.
 - Gold/Silver fundamental context includes US Treasury nominal/real 10-year yields and selected official macro releases. Treasury observations are daily, not streaming prices. Issuer news is cached for ten minutes; a failed refresh preserves its original checked/publication dates.
-- The five-market map defaults to 2× motion. Observed trades reach the screen in 500ms batches. A subtle border indicates connection health; moving routes still need qualifying, overlapping trade evidence. Motion speed does not change amounts, timestamps or signal rules.
+- The five-market map now uses automatic activity-responsive motion and 250ms screen batches. A subtle border indicates connection health; directional beams still need qualifying, overlapping trade evidence.
 - Forex, stocks, bonds and commodities in the flow map remain Hyperliquid perpetual proxies; bonds cover TLT only. Still nodes indicate missing or insufficient recent prints on that venue, not zero global activity. Opposing pressure is an estimate, not proof of an institution transferring capital between assets.
 
 No new paid API, registration or API key is needed. Free upstream feeds can be delayed or unavailable; the app must show that honestly. These screening rules have **not** been validated as a profitable trading strategy. Project profiles and selected official feeds are partial fundamental coverage, not comprehensive valuations, earnings or token-unlock databases.
 
-Installing this ZIP and deploying it on Vercel updates your own website. The ChatGPT review Site is a separate deployment. After deploying, accept the app's **Update** prompt if it is already open, then look for **CLEAR ANALYSIS · V10** and **FLOW MAP V10**.
-
+Installing this ZIP and deploying it on Vercel updates your own website. The ChatGPT review Site is a separate deployment. After deploying, accept the app's **Update** prompt if it is already open, then look for **CLEAR ANALYSIS · V10** and **FLOW MAP V12**.
 
 Version 9 replaces the Capital flow dashboard with one **Market flow** map.
 Open Research → Market flow. The heading is **Market flow.** and the release
-marker is **FLOW MAP V9**.
+marker is **FLOW MAP V12**.
 
 - All five markets stay visible: Stocks, US bonds, Forex, Commodities and Crypto.
 - All 38 supported assets are followed automatically. There is no watchlist setup,
@@ -76,17 +84,17 @@ Open the local URL printed by Vite. Both `npm run dev` and `npm start` load `.en
 
 ## Server configuration
 
-| Variable | Purpose |
-| --- | --- |
-| `BINANCE_PRIMARY_BASE_URL`, `BINANCE_FALLBACK_BASE_URL` | Public Binance REST endpoints. |
-| `MARKET_DATA_REQUEST_TIMEOUT_MS`, `MARKET_DATA_METADATA_CACHE_TTL_MS`, `MARKET_DATA_CANDLE_CACHE_TTL_MS` | Market-data timeout and cache durations. |
-| `PORT` | Node server port, default 8787. |
-| `VITE_BINANCE_WEBSOCKET_BASE_URL` | Public client-side Binance WebSocket URL. |
-| `FRED_API_KEY` | Server-side FRED API key for daily economy series. |
-| `FINNHUB_API_KEY` | Server-side Finnhub API key for stock and ETF quotes and company values. |
-| `SEC_USER_AGENT` | Optional real company name and contact email for free SEC 13F disclosures. No API key is required. |
-| `WALLET_MANAGER_PIN` | Server-only wallet-manager PIN, 4–32 digits; a long, unique PIN is recommended. |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Server-only Upstash Redis REST credentials for the shared wallet list. |
+| Variable                                                                                                 | Purpose                                                                                            |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `BINANCE_PRIMARY_BASE_URL`, `BINANCE_FALLBACK_BASE_URL`                                                  | Public Binance REST endpoints.                                                                     |
+| `MARKET_DATA_REQUEST_TIMEOUT_MS`, `MARKET_DATA_METADATA_CACHE_TTL_MS`, `MARKET_DATA_CANDLE_CACHE_TTL_MS` | Market-data timeout and cache durations.                                                           |
+| `PORT`                                                                                                   | Node server port, default 8787.                                                                    |
+| `VITE_BINANCE_WEBSOCKET_BASE_URL`                                                                        | Public client-side Binance WebSocket URL.                                                          |
+| `FRED_API_KEY`                                                                                           | Server-side FRED API key for daily economy series.                                                 |
+| `FINNHUB_API_KEY`                                                                                        | Server-side Finnhub API key for stock and ETF quotes and company values.                           |
+| `SEC_USER_AGENT`                                                                                         | Optional real company name and contact email for free SEC 13F disclosures. No API key is required. |
+| `WALLET_MANAGER_PIN`                                                                                     | Server-only wallet-manager PIN, 4–32 digits; a long, unique PIN is recommended.                    |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`                                                     | Server-only Upstash Redis REST credentials for the shared wallet list.                             |
 
 ## Vercel deployment
 
@@ -159,9 +167,6 @@ The alert worker uses the shared Redis wallet list and a scheduled QStash reques
 4. From the project directory, run `node --env-file=.env.local scripts/setup-wallet-alerts.mjs`. This creates or updates a five-minute QStash schedule. Manage or delete the schedule in the Upstash dashboard to pause alerts. QStash's free allowance and the Redis free allowance are shared with other usage.
 
 The first successful check establishes a baseline and does not announce positions that are already open. Each check processes up to 20 wallets in rotation; larger lists take more than five minutes to cover. A position opened and closed between checks can be missed. Failed checks and rejected sends are retried; a network failure after a provider accepts a message can cause a duplicate. Provider acceptance only queues a message and does not guarantee delivery.
-
-
-
 
 Wallet tiers use each wallet’s current total open position value on Hyperliquid’s main perpetuals market: Minnow $100K–under $1M, Shark $1M–under $10M, Whale $10M–under $100M, and Leviathan $100M–$1B inclusive. Values outside those ranges and unavailable position data are unclassified. Tiers and filters update with the wallet data; any separately shown capital snapshot remains historical and does not determine the tier.
 

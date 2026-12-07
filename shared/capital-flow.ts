@@ -400,21 +400,23 @@ export interface RotationSignal {
 export function rotationSignals(
   activity: MarketActivity[],
   now: number,
+  minimumImbalance = 0.2,
 ): RotationSignal[] {
   const eligible = activity.filter(
     (a) =>
       a.count >= 8 &&
       a.gross >= 10000 &&
       a.last !== null &&
+      a.last <= now &&
       now - a.last < 60000 &&
       a.first !== null &&
       a.last - a.first >= 15000,
   );
   const sells = eligible
-    .filter((a) => a.imbalance < -0.2)
+    .filter((a) => a.imbalance < -minimumImbalance)
     .sort((a, b) => a.imbalance - b.imbalance);
   const buys = eligible
-    .filter((a) => a.imbalance > 0.2)
+    .filter((a) => a.imbalance > minimumImbalance)
     .sort((a, b) => b.imbalance - a.imbalance);
   const signals: RotationSignal[] = [];
   for (const from of sells)
