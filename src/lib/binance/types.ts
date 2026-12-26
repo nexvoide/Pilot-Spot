@@ -1,4 +1,4 @@
-export type KlineInterval = '15m' | '1h' | '4h' | '1d';
+export type KlineInterval = '5m' | '15m' | '1h' | '4h' | '1d';
 
 export interface BinanceSymbol {
   baseAsset: string;
@@ -18,7 +18,7 @@ export interface MarketCandle {
 }
 
 export interface MarketSnapshot {
-  candles: Record<'15m' | '1h' | '4h', MarketCandle[]> & { '1d'?: MarketCandle[] };
+  candles: Record<'15m' | '1h' | '4h', MarketCandle[]> & { '5m'?: MarketCandle[]; '1d'?: MarketCandle[] };
   currentPrice: number;
   symbol: string;
 }

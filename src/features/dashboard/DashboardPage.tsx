@@ -152,7 +152,7 @@ export function DashboardPage() {
       validatedCurrentPrice,
       marketSnapshotQuery.data?.filters ?? null,
       method === 'classic' ? classicMode : ladderMode,
-      marketSnapshotQuery.data?.candles['1d'],
+      marketSnapshotQuery.data?.candles[ladderMode === '5m' ? '5m' : '1d'],
     );
   }, [
     capitalValue,
@@ -547,7 +547,7 @@ export function DashboardPage() {
                   Last analysis update: {formatAnalysisTime(marketSnapshotQuery.data.asOf)} · Uses
                   completed {method === 'classic' ? '15m' : ladderMode} candles. Last completed candle:{' '}
                   {formatAnalysisTime(
-                    (method === 'classic' ? technicalAnalysis.timeframes['15m'].candles.at(-1) : ladderMode === '1d' ? marketSnapshotQuery.data.candles['1d']?.at(-2) : technicalAnalysis.timeframes[ladderMode].candles.at(-1))?.closeTime ??
+                    (method === 'classic' ? technicalAnalysis.timeframes['15m'].candles.at(-1) : ladderMode === '5m' || ladderMode === '1d' ? marketSnapshotQuery.data.candles[ladderMode]?.at(-2) : technicalAnalysis.timeframes[ladderMode].candles.at(-1))?.closeTime ??
                       marketSnapshotQuery.data.asOf,
                   )}
                   .

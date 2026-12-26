@@ -29,13 +29,15 @@ const pairsResponseSchema = z.object({
 const snapshotResponseSchema = z.object({
   asOf: z.number().finite(),
   candles: z.object({
+    '5m': z.array(candleSchema),
     '15m': z.array(candleSchema),
     '1h': z.array(candleSchema),
     '4h': z.array(candleSchema),
     '1d': z.array(candleSchema),
   }),
-  candlesCached: z.object({ '15m': z.boolean(), '1h': z.boolean(), '4h': z.boolean(), '1d': z.boolean() }),
+  candlesCached: z.object({ '5m': z.boolean(), '15m': z.boolean(), '1h': z.boolean(), '4h': z.boolean(), '1d': z.boolean() }),
   candlesFetchedAt: z.object({
+    '5m': z.number().finite(),
     '15m': z.number().finite(),
     '1h': z.number().finite(),
     '4h': z.number().finite(),
@@ -88,8 +90,8 @@ export interface InternalApiError {
 export interface MarketSnapshotResponse extends MarketSnapshot {
   filters: SymbolFilters | null;
   asOf: number;
-  candlesCached: Record<'15m' | '1h' | '4h' | '1d', boolean>;
-  candlesFetchedAt: Record<'15m' | '1h' | '4h' | '1d', number>;
+  candlesCached: Record<'5m' | '15m' | '1h' | '4h' | '1d', boolean>;
+  candlesFetchedAt: Record<'5m' | '15m' | '1h' | '4h' | '1d', number>;
   provider: 'fallback' | 'primary';
 }
 

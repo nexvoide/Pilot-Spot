@@ -147,7 +147,9 @@ export function CapitalSetupPage() {
           <p>Choose the candle timeframe used to find support and resistance zones.</p>
           <div className="ladder-mode-options">
             {([
+              ['5m', '5 minutes', '5-minute zones'],
               ['15m', '15 minutes', '15-minute zones'],
+              ['1h', '1 hour', '1-hour zones'],
               ['4h', '4 hours', '4-hour zones'],
               ['1d', '1 day', 'Daily zones'],
             ] as const).map(([mode, label, description]) => (

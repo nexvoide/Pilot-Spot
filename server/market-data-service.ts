@@ -143,7 +143,8 @@ export class MarketDataService {
     const normalizedSymbol = validateSymbol(symbol);
     validateLimit(limit, 4_000);
     const ticker = await this.getTickerPrice(normalizedSymbol);
-    const [fifteenMinute, oneHour, fourHour, oneDay, metadata] = await Promise.all([
+    const [fiveMinute, fifteenMinute, oneHour, fourHour, oneDay, metadata] = await Promise.all([
+      this.getCachedCandles(normalizedSymbol, '5m', limit),
       this.getCachedCandles(normalizedSymbol, '15m', limit),
       this.getCachedCandles(normalizedSymbol, '1h', limit),
       this.getCachedCandles(normalizedSymbol, '4h', limit),
@@ -156,18 +157,21 @@ export class MarketDataService {
     return {
       asOf: ticker.receivedAt,
       candles: {
+        '5m': fiveMinute.value.candles,
         '15m': fifteenMinute.value.candles,
         '1h': oneHour.value.candles,
         '4h': fourHour.value.candles,
         '1d': oneDay.value.candles,
       },
       candlesCached: {
+        '5m': fiveMinute.cached,
         '15m': fifteenMinute.cached,
         '1h': oneHour.cached,
         '4h': fourHour.cached,
         '1d': oneDay.cached,
       },
       candlesFetchedAt: {
+        '5m': fiveMinute.fetchedAt,
         '15m': fifteenMinute.fetchedAt,
         '1h': oneHour.fetchedAt,
         '4h': fourHour.fetchedAt,

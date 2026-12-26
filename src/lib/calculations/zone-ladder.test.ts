@@ -29,6 +29,17 @@ describe('zone-based ladder', () => {
     expect(long.takeProfitTargets[0].price).toBe(131);
     expect(short.buyingLevels[0].allocationPercent).toBe(100);
   });
+  it.each(['5m', '15m', '1h', '4h', '1d'] as const)('detects support and resistance from %s candles only', (mode) => {
+    const others = series(10);
+    const selected = series(20);
+    const pick = (interval: string) => (interval === mode ? selected : others);
+    const analysis = prepareZoneAnalysis({ '15m': pick('15m'), '1h': pick('1h'), '4h': pick('4h') });
+    const plan = buildTechnicalLadder(analysis, 1000, 100, filters, mode, pick(mode));
+    expect(plan.reason).toBeNull();
+    expect(plan.buyingLevels.map((level) => level.price)).toEqual([79]);
+    expect(plan.takeProfitTargets.map((target) => target.price)).toEqual([121]);
+    expect(plan.buyingLevels[0].reasons[0]).toContain(`${mode.toUpperCase()} support`);
+  });
   it('uses one lower-center buy per overlapping active and broken area', () => {
     const spy = vi.spyOn(scanner, 'scanPivotZones').mockReturnValue([
       { kind: 'support', price: 93.5, lower: 92, upper: 95, broken: true },

@@ -87,7 +87,7 @@ describe('MarketDataService', () => {
       maxNotional: '1000000',
     });
     expect(first.candles['4h']).toHaveLength(2);
-    expect(second.candlesCached).toEqual({ '15m': true, '1h': true, '4h': true, '1d': true });
+    expect(second.candlesCached).toEqual({ '5m': true, '15m': true, '1h': true, '4h': true, '1d': true });
   });
 
   it('pages older candles in chronological order and reuses cached history', async () => {
@@ -106,7 +106,7 @@ describe('MarketDataService', () => {
     expect(first.candles['4h'][0].openTime).toBe(500);
     expect(first.candles['4h'][1999].openTime).toBe(2499);
     const requests = upstream.getJson.mock.calls.filter(([path]) => path === '/api/v3/klines').length;
-    expect(requests).toBe(8);
+    expect(requests).toBe(10);
     await service.getMarketSnapshot('BTCUSDT', 2000);
     expect(upstream.getJson.mock.calls.filter(([path]) => path === '/api/v3/klines')).toHaveLength(requests);
   });

@@ -2735,7 +2735,7 @@ body { -webkit-tap-highlight-color: transparent; }
 .ladder-modes legend { padding: 0 0.4rem; color: #f1f4fc; font-weight: 700; }
 .ladder-modes > p { margin: 0 0 1rem; color: #b3bfd3; font-size: 0.85rem; line-height: 1.5; }
 .ladder-modes > small { display: block; margin-top: 0.85rem; color: #9aa9bf; line-height: 1.5; }
-.ladder-mode-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.65rem; }
+.ladder-mode-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.65rem; }
 .ladder-mode-option { display: flex; align-items: center; gap: 0.65rem; min-height: 4.3rem; padding: 0.75rem; border: 1px solid #35435b; border-radius: 0.75rem; background: #101724; cursor: pointer; }
 .ladder-mode-option.is-selected { border-color: #8baaff; background: #22324c; }
 .ladder-mode-option input { flex: 0 0 auto; accent-color: #8baaff; }

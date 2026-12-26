@@ -14,7 +14,7 @@ export const applicationPreferencesSchema = z.preprocess((value) => {
 }, z.object({
   method: z.enum(['zones', 'classic']).catch('zones').default('zones'),
   classicMode: z.enum(['aggressive', 'balanced', 'extended']).catch('balanced').default('balanced'),
-  ladderMode: z.enum(['15m', '4h', '1d']).catch('15m').default('15m'),
+  ladderMode: z.enum(['5m', '15m', '1h', '4h', '1d']).catch('15m').default('15m'),
   globalCapital: z
     .union([
       z

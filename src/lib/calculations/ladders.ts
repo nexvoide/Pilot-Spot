@@ -100,7 +100,7 @@ type DecimalTakeProfitTarget = Omit<
 };
 
 const ESTIMATED_FEE_PERCENT = 0.1;
-export type LadderMode = '15m' | '4h' | '1d';
+export type LadderMode = '5m' | '15m' | '1h' | '4h' | '1d';
 export type LegacyMode = ClassicMode;
 
 export function buildTechnicalLadder(
@@ -109,10 +109,10 @@ export function buildTechnicalLadder(
   referencePrice: number = analysis.timeframes['15m'].latestClose ?? Number.NaN,
   filters?: SymbolFilters | null,
   mode: LadderMode | LegacyMode = 'balanced',
-  dailyCandles?: MarketCandle[],
+  rawCandles?: MarketCandle[],
 ): TechnicalLadder {
   try {
-    return buildTechnicalLadderInternal(analysis, capital, referencePrice, filters, mode, dailyCandles);
+    return buildTechnicalLadderInternal(analysis, capital, referencePrice, filters, mode, rawCandles);
   } catch {
     return emptyLadder('The exchange constraints could not be applied to this hypothetical plan.');
   }
@@ -124,7 +124,7 @@ function buildTechnicalLadderInternal(
   referencePrice: number = analysis.timeframes['15m'].latestClose ?? Number.NaN,
   filters?: SymbolFilters | null,
   mode: LadderMode | LegacyMode = 'balanced',
-  dailyCandles?: MarketCandle[],
+  rawCandles?: MarketCandle[],
 ): TechnicalLadder {
   if (filters === null)
     return emptyLadder(
@@ -138,10 +138,12 @@ function buildTechnicalLadderInternal(
   const classicMode: ClassicMode = classic ? mode : 'balanced';
   const spacing = classic ? classicSpacing(analysis.timeframes['15m'], referencePrice, classicMode) : null;
   if (classic && !spacing) return emptyLadder('Reliable current price and volatility data are required to prepare levels.');
-  const timeframe = mode === '4h' || mode === '1d' ? mode : '15m';
-  const candles = timeframe === '1d' ? dailyCandles : analysis.timeframes[timeframe].candles;
+  const timeframe: LadderMode = mode === 'aggressive' || mode === 'balanced' || mode === 'extended' ? '15m' : mode;
+  // 5m and 1d are not part of the multi-timeframe analysis, so they arrive as raw snapshot candles.
+  const usesRawCandles = timeframe === '5m' || timeframe === '1d';
+  const candles = usesRawCandles ? rawCandles : analysis.timeframes[timeframe].candles;
   // Analysis timeframes already contain closed candles; the scanner excludes the live candle.
-  const series = timeframe === '1d' ? candles : candles ? [...candles, candles[candles.length - 1]] : undefined;
+  const series = usesRawCandles ? candles : candles ? [...candles, candles[candles.length - 1]] : undefined;
   const zones = !classic && series && filters ? scanPivotZones(series, filters.tickSize) : []; 
   const classicIndicatorZones: IndicatorZone[] = classic && filters
     ? (['15m', '1h', '4h'] as const).flatMap((interval) => {
