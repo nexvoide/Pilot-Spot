@@ -14,6 +14,14 @@ vi.mock("./wallet-details.js", () => ({ getWalletDetails: mocks.details }));
 vi.mock("./wallet-tracking.js", () => ({
   getWalletTrackingStatus: mocks.tracked,
 }));
+vi.mock("./technical-alerts.js", () => ({
+  runTechnicalAlerts: vi.fn().mockResolvedValue({
+    checked: 1,
+    queued: 0,
+    sent: 0,
+    failed: 0,
+  }),
+}));
 
 import { runWalletAlerts } from "./wallet-alerts.js";
 import handler from "../api/wallet-alerts.js";
@@ -340,5 +348,23 @@ describe("wallet alerts", () => {
     await handler(request, response);
     expect(response.statusCode).toBe(401);
     expect(mocks.tracked).not.toHaveBeenCalled();
+  });
+
+  it("runs wallet and Technical Analysis workers from the shared schedule", async () => {
+    const request = {
+      method: "POST",
+      headers: { authorization: `Bearer ${"a".repeat(32)}` },
+    } as IncomingMessage;
+    const response = {
+      setHeader: vi.fn(),
+      end: vi.fn(),
+      statusCode: 0,
+    } as unknown as ServerResponse;
+    await handler(request, response);
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(vi.mocked(response.end).mock.calls[0][0] as string)).toMatchObject({
+      wallet: { checked: 1 },
+      technical: { checked: 1, sent: 0 },
+    });
   });
 });

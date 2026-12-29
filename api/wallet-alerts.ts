@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { runWalletAlerts } from "../server/wallet-alerts.js";
+import { runTechnicalAlerts } from "../server/technical-alerts.js";
 
 export default async function handler(
   request: IncomingMessage,
@@ -28,9 +29,25 @@ export default async function handler(
     return;
   }
   try {
-    const result = await runWalletAlerts();
+    const [wallet, technical] = await Promise.allSettled([
+      runWalletAlerts(),
+      runTechnicalAlerts(),
+    ]);
+    if (wallet.status === "rejected" || technical.status === "rejected") {
+      response.statusCode = 503;
+      response.end(
+        JSON.stringify({
+          wallet: wallet.status === "fulfilled" ? wallet.value : null,
+          technical: technical.status === "fulfilled" ? technical.value : null,
+          error: "One or more alert checks failed",
+        }),
+      );
+      return;
+    }
     response.statusCode = 200;
-    response.end(JSON.stringify(result));
+    response.end(
+      JSON.stringify({ wallet: wallet.value, technical: technical.value }),
+    );
   } catch {
     response.statusCode = 503;
     response.end(JSON.stringify({ error: "Wallet alert check failed" }));

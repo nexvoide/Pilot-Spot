@@ -207,6 +207,11 @@ async function sendMessage(
   }
 }
 
+/** Delivers through the same GREEN-API instance and WhatsApp group as Whale Tracking. */
+export async function deliverWhatsAppMessage(message: string): Promise<void> {
+  await sendMessage(configuration(), message);
+}
+
 export async function runWalletAlerts(): Promise<{
   checked: number;
   queued: number;

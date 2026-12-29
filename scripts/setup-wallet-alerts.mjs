@@ -50,7 +50,7 @@ try {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
-        "Upstash-Cron": "*/5 * * * *",
+        "Upstash-Cron": "* * * * *",
         "Upstash-Schedule-Id": "spot-ladder-wallet-alerts",
         "Upstash-Method": "POST",
         "Upstash-Forward-Authorization": `Bearer ${secret}`,
@@ -61,7 +61,9 @@ try {
     },
   );
   if (!response.ok) throw new Error("QStash rejected the schedule");
-  console.log("Wallet alert schedule configured to run every five minutes.");
+  console.log(
+    "Wallet and Technical Analysis alert schedule configured to run every minute.",
+  );
 } catch {
   console.error(
     "Unable to configure the schedule. Check the QStash token and try again.",

@@ -1,4 +1,4 @@
-import type { MarketCandle } from '@/lib/binance/types';
+import type { MarketCandle } from '../../lib/binance/types.js';
 
 export interface PriceTurn { index: number; price: number; type: 'high' | 'low' }
 export interface TrendLine {
@@ -51,7 +51,17 @@ export function findTrendLines(input: MarketCandle[], atr: number | null, step: 
     }
     const best = candidates.sort((a, b) => b.quality - a.quality || b.startTime - a.startTime)[0];
     if (!best) return [];
-    const { quality: _quality, ...line } = best;
+    const line: TrendLine = {
+      kind: best.kind,
+      startTime: best.startTime,
+      anchorTime: best.anchorTime,
+      endTime: best.endTime,
+      startPrice: best.startPrice,
+      anchorPrice: best.anchorPrice,
+      endPrice: best.endPrice,
+      touches: best.touches,
+      confirmedAt: best.confirmedAt,
+    };
     return [line];
   });
 }

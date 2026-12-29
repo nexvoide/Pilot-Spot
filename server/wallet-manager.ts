@@ -13,6 +13,7 @@ import {
   setWalletTags,
 } from "./wallet-tracking.js";
 import { redis, storageConfigured } from "./wallet-storage.js";
+import { setTechnicalAlertSymbol } from "./technical-alert-settings.js";
 
 const COOKIE = "spot_wallet_session";
 const SESSION_SECONDS = 1800;
@@ -210,6 +211,19 @@ export async function handleWalletManager(
         "INVALID_BODY",
       );
     return setWalletAlert(input.address.trim().toLowerCase(), input.enabled);
+  }
+  if (
+    url.pathname === "/api/wallet-manager/technical-alerts" &&
+    request.method === "POST"
+  ) {
+    const input = await body(request);
+    if (typeof input.symbol !== "string" || typeof input.enabled !== "boolean")
+      throw new ApiError(
+        "Enter a pair and alert setting.",
+        400,
+        "INVALID_BODY",
+      );
+    return setTechnicalAlertSymbol(input.symbol, input.enabled);
   }
   if (
     url.pathname === "/api/wallet-manager/lock" &&

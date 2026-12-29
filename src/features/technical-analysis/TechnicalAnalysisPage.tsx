@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { defaultCoins } from '@/features/dashboard/default-coins';
-import { buildTradePlan, biasFromScore, intervalMs, intervalNames, priceText, studyMarket, terminalIntervals, type Bias, type TechnicalStudy, type TerminalInterval } from './engine';
+import { buildTradePlan, biasFromScore, calculateRiskSizedPosition, intervalMs, intervalNames, priceText, signalConfig, studyMarket, terminalIntervals, updateTrackedTradeStop, type Bias, type TechnicalStudy, type TerminalInterval, type TrackedTrade } from './engine';
 import { mergeTape, useTerminalMarket, useTerminalPairSearch, useTerminalStream } from './data';
 import { TerminalChart } from './TerminalChart';
 import { explainMarket } from './overview';
@@ -15,6 +15,7 @@ import { brand } from '@/lib/brand';
 import { MetalsFeedPanel } from './MetalsFeedPanel';
 import { metalMarket, metalMarkets, normalizeTerminalSymbol } from '../../../shared/terminal-markets';
 import { TerminalIcon as Icon } from './icons';
+import { TechnicalAlertToggle } from './TechnicalAlertToggle';
 import './technical-analysis.css';
 
 const roles: Record<TerminalInterval, string> = { '5m': 'Momentum', '15m': 'Entry timing', '1h': 'Setup', '4h': 'Market direction', '1d': 'Larger picture' };
@@ -41,8 +42,34 @@ const indicatorMeaning: Record<string, string> = {
 
 interface JournalItem { id: string; symbol: string; createdAt: number; candleAt: number; score: number; status: string; price: number; entry: number | null; stop: number | null; target: number | null }
 const journalKey = 'pilot-spot:technical-journal:v1';
+const trackedTradesKey = 'pilot-spot:technical-trades:v1';
+const riskCapitalKey = 'pilot-spot:technical-risk-capital:v1';
+const riskPercentKey = 'pilot-spot:technical-risk-percent:v1';
+const validSetups = new Set(['Trend Pullback', 'Early Recovery', 'Breakout', 'Range Bounce', 'Bearish Breakdown', 'Failed Support', 'Resistance Reversal', 'Tracked Trade']);
+function readPositiveSetting(key: string, fallback: number, maximum = Number.MAX_SAFE_INTEGER): string {
+  try {
+    const value = Number(localStorage.getItem(key));
+    return Number.isFinite(value) && value > 0 && value <= maximum ? String(value) : String(fallback);
+  } catch { return String(fallback); }
+}
 function readJournal(): JournalItem[] {
   try { const value: unknown = JSON.parse(localStorage.getItem(journalKey) ?? '[]'); return Array.isArray(value) ? value.filter((x) => x && typeof x.id === 'string' && typeof x.symbol === 'string' && typeof x.createdAt === 'number' && typeof x.price === 'number').slice(0, 100) : []; } catch { return []; }
+}
+function readTrackedTrades(): Record<string, TrackedTrade> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(trackedTradesKey) ?? '{}');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value).filter(([, item]) => {
+      if (!item || typeof item !== 'object') return false;
+      const trade = item as Partial<TrackedTrade>;
+      return [trade.entry, trade.stop, trade.openedAt].every((number) => typeof number === 'number' && Number.isFinite(number))
+        && (trade.target === null || (typeof trade.target === 'number' && Number.isFinite(trade.target) && trade.target > trade.entry!))
+        && (trade.initialStop === undefined || (Number.isFinite(trade.initialStop) && trade.initialStop > 0 && trade.initialStop < trade.entry!))
+        && (trade.oneRReachedAt === undefined || (Number.isFinite(trade.oneRReachedAt) && trade.oneRReachedAt >= trade.openedAt!))
+        && trade.entry! > 0 && trade.stop! > 0 && trade.stop! < trade.entry!
+        && typeof trade.setup === 'string' && validSetups.has(trade.setup) && typeof trade.timeframe === 'string' && terminalIntervals.includes(trade.timeframe as TerminalInterval);
+    })) as Record<string, TrackedTrade>;
+  } catch { return {}; }
 }
 
 export function TechnicalAnalysisPage() {
@@ -60,9 +87,12 @@ export function TechnicalAnalysisPage() {
   const searchRef = useRef<HTMLInputElement>(null); const searchPanel = useRef<HTMLDivElement>(null);
   const [showTrends, setShowTrends] = useState(true);
   const [showEma, setShowEma] = useState(true); const [showZones, setShowZones] = useState(true); const [showRsi, setShowRsi] = useState(true); const [fitLevels, setFitLevels] = useState(true); const [fitKey, setFitKey] = useState(0);
-  const [tab, setTab] = useState<'overview' | 'fundamentals' | 'indicators' | 'journal'>('overview'); const [quantity, setQuantity] = useState('1');
+  const [tab, setTab] = useState<'overview' | 'fundamentals' | 'indicators' | 'journal'>('overview');
+  const [riskCapital, setRiskCapital] = useState(() => readPositiveSetting(riskCapitalKey, 1000));
+  const [riskPercent, setRiskPercent] = useState(() => readPositiveSetting(riskPercentKey, signalConfig.capitalRiskPercent, 100));
   const [help, setHelp] = useState(false); const helpRef = useRef<HTMLDivElement>(null); const [notice, setNotice] = useState('');
   const [journal, setJournal] = useState<JournalItem[]>(readJournal); const [recording, setRecording] = useState(true);
+  const [trackedTrades, setTrackedTrades] = useState<Record<string, TrackedTrade>>(readTrackedTrades);
   const chartPanel = useRef<HTMLElement>(null); const queryClient = useQueryClient();
   const market = useTerminalMarket(symbol); const stream = useTerminalStream(symbol);
   const mappedSearch = defaultCoins.find((c) => c.name.toLowerCase() === search.trim().toLowerCase())?.symbol ?? search;
@@ -91,11 +121,15 @@ export function TechnicalAnalysisPage() {
   const allFresh = ['15m', '1h', '4h'].every((t) => studies[t as TerminalInterval].fresh);
   const score = Math.round(primary.score * .25 + studies['1h'].score * .35 + studies['4h'].score * .4);
   const bias = biasFromScore(score);
-  const evaluatedPlan = buildTradePlan(studies, price, dataCurrent);
+  const trackedTrade = trackedTrades[symbol] ?? null;
+  const managedTrade = trackedTrade && dataCurrent && price !== null
+    ? updateTrackedTradeStop(trackedTrade, studies[trackedTrade.timeframe], price)
+    : trackedTrade;
+  const evaluatedPlan = buildTradePlan(studies, price, dataCurrent, managedTrade);
   const rawPlan = metalsUnavailable ? { ...evaluatedPlan, title: 'Waiting for the free metals feed', explanation: 'The public Binance Futures feed is temporarily unavailable. No paid API is needed; refresh when the feed recovers.' } : marketClosed ? { ...evaluatedPlan, title: 'Market closed · reassess at open', explanation: 'The provider reports this market is closed. Historical levels remain for reference; fresh quotes are needed for setup guidance.' } : evaluatedPlan;
   const nextEvent = market.events.data?.events.find((e) => e.time > now);
   const eventSoon = nextEvent !== undefined && nextEvent.time - now < 90 * 60000;
-  const plan = eventSoon && rawPlan.status !== 'unavailable' ? { ...rawPlan, status: 'wait' as const, title: 'High-impact event approaching', explanation: `${nextEvent.name} is due shortly. Reassess the setup after the release.` } : rawPlan;
+  const plan = eventSoon && ['strong-buy', 'buy', 'watch'].includes(rawPlan.status) ? { ...rawPlan, status: 'wait' as const, title: 'WAIT · scheduled event approaching', explanation: `${nextEvent.name} is due shortly. Reassess a new entry after the release.` } : rawPlan;
   const overview = explainMarket({ name: isMetal ? `${marketName} (${metal.pair} perpetual)` : marketName, bias, price, current: dataCurrent, primary, hourly: studies['1h'], broad: studies['4h'], marketClosed, eventSoon });
   const tape = mergeTape(market.trades.data?.trades ?? [], stream.trades);
   const tapeCurrent = tape.length > 0 && now - tape[0].time < 60000;
@@ -103,9 +137,10 @@ export function TechnicalAnalysisPage() {
   const sellNotional = tape.reduce((sum, t) => sum + (t.side === 'sell' ? t.quantity * t.price : 0), 0);
   const buyShare = buyNotional + sellNotional > 0 ? buyNotional / (buyNotional + sellNotional) * 100 : null;
   const btcStudy = useMemo(() => studyMarket(market.btc.data?.candles ?? [], '4h', calculationTime), [market.btc.data, calculationTime]);
-  const qty = Number(quantity); const validQty = Number.isFinite(qty) && qty > 0;
-  const risk = validQty && plan.entry !== null && plan.stop !== null ? (plan.entry - plan.stop) * qty : null;
-  const cost = validQty && plan.entry !== null ? plan.entry * qty : null;
+  const capitalValue = Number(riskCapital); const riskPercentValue = Number(riskPercent);
+  const position = plan.entry !== null && plan.stop !== null
+    ? calculateRiskSizedPosition(capitalValue, riskPercentValue, plan.entry, plan.stop)
+    : null;
   const lastUpdate = wsCurrent ? stream.receivedAt : isMetal ? sourceTime ?? null : market.ticker.dataUpdatedAt || null;
   const activeMetalBar = isMetal ? market.queries[terminalIntervals.indexOf(interval)].data?.candles.find((c) => c.openTime <= now && c.closeTime >= now) : undefined;
   const countdown = Math.max(0, Math.ceil((isMetal ? (activeMetalBar?.closeTime ?? now) + 1 - now : intervalMs[interval] - now % intervalMs[interval]) / 1000));
@@ -114,6 +149,19 @@ export function TechnicalAnalysisPage() {
   useEffect(() => { if (['XAUUSD', 'XAGUSD'].includes((params.get('symbol') ?? '').toUpperCase().replace('/', ''))) setParams({ symbol, interval }, { replace: true }); }, [params, setParams, symbol, interval]);
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
   useEffect(() => { if (!notice) return; const id = setTimeout(() => setNotice(''), 3500); return () => clearTimeout(id); }, [notice]);
+  useEffect(() => {
+    if (!managedTrade || !trackedTrade
+      || (managedTrade.stop <= trackedTrade.stop && managedTrade.oneRReachedAt === trackedTrade.oneRReachedAt)) return;
+    const next = { ...trackedTrades, [symbol]: managedTrade };
+    try { localStorage.setItem(trackedTradesKey, JSON.stringify(next)); } catch { /* The in-memory stop remains active while this page is open. */ }
+    setTrackedTrades(next);
+  }, [managedTrade, trackedTrade, trackedTrades, symbol]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(riskCapitalKey, riskCapital);
+      localStorage.setItem(riskPercentKey, riskPercent);
+    } catch { /* Position sizing remains available for the current session. */ }
+  }, [riskCapital, riskPercent]);
   useEffect(() => {
     const listener = (e: KeyboardEvent) => {
       if (e.key === '/' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); searchRef.current?.focus(); }
@@ -153,6 +201,19 @@ export function TechnicalAnalysisPage() {
     const csv = [fields.join(','), ...journal.map((j) => fields.map((key) => JSON.stringify(key.endsWith('At') ? new Date(j[key] as number).toISOString() : j[key])).join(','))].join('\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); const link = document.createElement('a'); link.href = url; link.download = 'pilot-spot-signal-journal.csv'; link.click(); URL.revokeObjectURL(url);
   };
+  const trackCurrentPlan = () => {
+    if (!plan.entry || !plan.stop || !plan.setup || !plan.timeframe || !['buy', 'strong-buy'].includes(plan.status)) return;
+    const next = { ...trackedTrades, [symbol]: { entry: plan.entry, stop: plan.stop, initialStop: plan.stop, target: plan.target, trailingActive: false, setup: plan.setup, timeframe: plan.timeframe, openedAt: Date.now() } };
+    try { localStorage.setItem(trackedTradesKey, JSON.stringify(next)); } catch { setNotice('Trade tracking is unavailable in this browser.'); return; }
+    setTrackedTrades(next);
+    setNotice('Plan is now tracked against the live price.');
+  };
+  const stopTrackingTrade = () => {
+    const next = { ...trackedTrades }; delete next[symbol];
+    try { localStorage.setItem(trackedTradesKey, JSON.stringify(next)); } catch { setNotice('Could not update local trade tracking.'); return; }
+    setTrackedTrades(next);
+    setNotice('Stopped tracking this trade.');
+  };
   const healthyCount = terminalIntervals.filter((t) => studies[t].fresh && studies[t].sufficient).length;
   const theme = essentialReady && dataCurrent && allFresh ? bias : 'mixed';
   const chartCandles = market.queries[terminalIntervals.indexOf(interval)].data?.candles ?? [];
@@ -177,6 +238,7 @@ export function TechnicalAnalysisPage() {
       </div>
       <div className="ta-favorites">{['ZECUSDT', 'BTCUSDT', 'SOLUSDT', 'ETHUSDT', 'XAUUSDT', 'XAGUSDT'].map((s) => <button key={s} className={symbol === s ? 'is-active' : ''} onClick={() => choosePair(s)}>{metalMarket(s)?.name ?? s.replace('USDT', '')}</button>)}</div>
       <div className="ta-feed-status"><span className={`ta-feed-pill ${wsCurrent ? 'is-live' : dataCurrent ? 'is-polling' : 'is-offline'}`}><i />{metalsUnavailable ? 'Feed unavailable' : marketClosed ? 'Market closed' : wsCurrent ? 'Streaming' : dataCurrent ? 'Polling · 15s' : market.ticker.isPending && (!isMetal || !market.metalsStatus.isError) ? 'Connecting' : 'Feed unavailable'}</span><span className="ta-age">{lastUpdate ? `Updated ${Math.max(0, Math.floor((now - lastUpdate) / 1000))}s ago` : metalsUnavailable ? 'Public feed · retry shortly' : 'Waiting for first update'}</span><button className={`ta-icon-button ${market.ticker.isFetching ? 'is-refreshing' : ''}`} onClick={refresh} aria-label="Refresh market analysis"><Icon name="refresh" size={17} /></button></div>
+      <TechnicalAlertToggle key={symbol} symbol={symbol} pairLabel={`${base}/${quoteAsset}`} />
     </section>
 
     {(errors.length > 0 || market.ticker.isError || (!allFresh && essentialReady)) && <div className="ta-data-warning" role="status"><Icon name="info" /><span>{!allFresh && essentialReady ? 'Some candles are delayed or missing. Setup guidance is paused until the feed catches up.' : `${errors.length || 'Price'} market feed${errors.length > 1 ? 's are' : ' is'} unavailable. Available charts remain visible; guidance needs a complete, current dataset.`}</span><button onClick={refresh}>Retry</button></div>}
@@ -190,7 +252,7 @@ export function TechnicalAnalysisPage() {
           <p>{metalsUnavailable ? 'Waiting for the free public feed to recover. Refresh to try again.' : marketClosed ? 'The last quote is shown for reference. Setup guidance resumes with current market data.' : !essentialReady ? limitedHistory ? 'This market needs more completed candles for the full model. The chart and available indicators still work.' : errors.length || isMetal && market.metalsStatus.isError ? 'Retry the market feed to complete the assessment.' : 'Loading enough price history for a complete assessment.' : !dataCurrent || !allFresh ? 'Waiting for fresh prices and complete candles.' : bias === 'bearish' ? 'Sellers have the advantage. A bounce needs confirmation.' : bias === 'bullish' ? 'Buyers have the advantage. Watch for a balanced entry.' : 'The timeframes disagree. Wait for a clearer setup.'}</p>
           <div className="ta-score-row"><span>Technical score <button className="ta-inline-help" aria-label="Explain technical score" onClick={() => setHelp(true)}><Icon name="info" size={13} /></button></span><strong className={`ta-${theme}`}>{essentialReady ? `${score > 0 ? '+' : ''}${score}` : '—'}<small>/100</small></strong></div>
           <div className="ta-score-track"><i style={{ width: `${essentialReady ? Math.abs(score) : 0}%` }} /></div><div className="ta-score-caption">Positive: buyers · negative: sellers. Not a win probability.</div>
-          <div className={`ta-decision ta-decision-${plan.status}`}><Icon name={plan.status === 'aligned' ? 'check' : 'clock'} size={15} />{plan.title}</div>
+          <div className={`ta-decision ta-decision-${plan.status}`}><Icon name={plan.status === 'buy' || plan.status === 'strong-buy' ? 'check' : plan.status === 'sell' ? 'down' : plan.status === 'hold' ? 'layers' : 'clock'} size={15} />{plan.title}</div>
         </section>
         <section className="ta-panel ta-why-panel"><div className="ta-panel-topline"><span>WHY THIS READING?</span><span className="ta-mini-tag">15m / 1H / 4H</span></div>
           <div className="ta-reason"><span className={`ta-reason-icon ta-${primary.bias}`}><Icon name="chart" size={16} /></span><div><b>Entry momentum</b><p>{primary.sufficient ? primary.reasons[1] : 'Collecting closed candles…'}</p></div></div>
@@ -212,7 +274,7 @@ export function TechnicalAnalysisPage() {
           <div><span>NEAREST RESISTANCE</span><strong className="ta-negative">{priceText(resistanceZones[0]?.price)}</strong><small>{resistanceZones[0] ? 'Area where sellers may return' : 'No tested area above price'}</small></div>
           <div><span>NEXT CANDLE CLOSE</span><strong>{isMetal && (!activeMetalBar || marketClosed) ? '—' : `${String(Math.floor(countdown / 3600)).padStart(2, '0')}:${String(Math.floor(countdown % 3600 / 60)).padStart(2, '0')}:${String(countdown % 60).padStart(2, '0')}`}</strong><small>{intervalNames[interval]} · {isMetal ? 'Binance perpetual · UTC' : 'signals use closed candles'}</small></div>
         </section>
-        <SignalSummary plan={plan} closedAt={primary.closedAt} newsLabel={fundamentalNewsLabel(market.fundamentals.data, now)} onFundamentals={() => { setTab('fundamentals'); requestAnimationFrame(() => document.getElementById('ta-content-fundamentals')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} />
+        <SignalSummary plan={plan} closedAt={plan.timeframe ? studies[plan.timeframe].closedAt : primary.closedAt} newsLabel={fundamentalNewsLabel(market.fundamentals.data, now)} onFundamentals={() => { setTab('fundamentals'); requestAnimationFrame(() => document.getElementById('ta-content-fundamentals')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} />
         <MarketOverview overview={overview} />
         <section className="ta-panel ta-chart-panel" ref={chartPanel}>
           <div className="ta-chart-toolbar"><div className="ta-timeframe-buttons" aria-label="Chart timeframe">{terminalIntervals.map((t) => <button key={t} className={interval === t ? 'is-active' : ''} aria-pressed={interval === t} onClick={() => setParams({ symbol, interval: t })}>{t.toUpperCase()}</button>)}</div><div className="ta-chart-toggles"><button aria-pressed={showEma} className={showEma ? 'is-active' : ''} onClick={() => setShowEma((x) => !x)}>EMA</button><button aria-pressed={showZones} className={showZones ? 'is-active' : ''} onClick={() => setShowZones((x) => !x)}>Zones</button><button aria-pressed={showTrends} className={showTrends ? 'is-active' : ''} onClick={() => setShowTrends((x) => !x)}>Trendlines</button><button aria-pressed={showRsi} className={showRsi ? 'is-active' : ''} onClick={() => setShowRsi((x) => !x)}>RSI</button><span className="ta-toolbar-divider" /><button className={fitLevels ? 'is-active' : ''} aria-pressed={fitLevels} title="Include the nearest support and resistance in the price scale" onClick={() => setFitLevels((v) => !v)}>Fit levels</button><button className="ta-icon-button" aria-label="Reset chart zoom" title="Reset chart zoom" onClick={() => setFitKey((x) => x + 1)}><Icon name="fit" size={16} /></button><button className="ta-icon-button" aria-label="Expand chart" title="Expand chart" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void chartPanel.current?.requestFullscreen().catch(() => setNotice('Fullscreen is unavailable in this browser.')); }}><Icon name="expand" size={16} /></button></div></div>
@@ -227,8 +289,21 @@ export function TechnicalAnalysisPage() {
 
     <section className="ta-detail-section"><div className="ta-detail-toolbar"><div role="tablist" aria-label="Analysis details">{(['overview', 'fundamentals', 'indicators', 'journal'] as const).map((t) => <button role="tab" id={`ta-tab-${t}`} aria-controls={`ta-content-${t}`} aria-selected={tab === t} className={tab === t ? 'is-active' : ''} key={t} onClick={() => setTab(t)}>{t === 'overview' ? 'Simple trade check' : t === 'fundamentals' ? 'Fundamentals & news' : t === 'indicators' ? 'All indicators' : 'Signal journal'}{t === 'journal' && <small>{journal.length}</small>}</button>)}</div><span className="ta-closed-note"><Icon name="shield" size={14} />Closed-candle calculations</span></div>
       {tab === 'overview' && <div className="ta-overview-grid" role="tabpanel" id="ta-content-overview" aria-labelledby="ta-tab-overview">
-        <section className="ta-panel ta-plan-panel"><div className="ta-panel-topline"><span>{isMetal ? 'METALS PERPETUAL PRICE PLAN' : 'YOUR SPOT TRADE PLAN'}</span><span className={`ta-mini-tag ta-plan-status-${plan.status}`}>{plan.status === 'aligned' ? 'Conditions aligned' : 'Planning only'}</span></div><h3>{plan.title}</h3><p>{plan.explanation}</p><div className="ta-plan-levels"><div><span>{plan.status === 'aligned' ? 'Possible pullback entry' : 'Support to watch'}</span><b>{priceText(plan.entry)}</b></div><div><span>Price plan fails below</span><b className="ta-negative">{priceText(plan.stop)}</b></div><div><span>Next selling area</span><b className="ta-positive">{priceText(plan.target)}</b></div></div>{plan.status !== 'aligned' && <p className="ta-plan-wait-note">No buy limit is confirmed. Watch areas may come from the 1-hour or 4-hour chart; the zones below follow your selected chart timeframe.</p>}<details className="ta-risk-details"><summary>Calculate a hypothetical position</summary><div className="ta-plan-quantity"><label htmlFor="ta-quantity">Plan for<input id="ta-quantity" type="number" min="0.00000001" step="any" value={quantity} onChange={(e) => setQuantity(e.target.value)} />{isMetal ? 'troy oz' : base}</label><span>{isMetal ? 'Notional exposure' : 'Capital'} <b>{priceText(cost)}</b></span><span>Risk before costs <b>{priceText(risk)}</b></span><span>Reward / risk <b>{plan.rewardRisk === null ? '—' : `${number(plan.rewardRisk, 2)}:1`}</b></span></div>{!validQty && <p className="ta-negative" role="alert">Enter a quantity greater than zero.</p>}<p className="ta-small-note">{isMetal ? 'Quantity is in troy ounces. This price plan does not calculate margin or liquidation. Funding, fees and slippage affect results.' : 'Hypothetical levels, not placed orders. Fees and slippage can increase losses.'}</p></details></section>
-        <section className="ta-panel ta-checklist"><div className="ta-panel-topline"><span>WHAT WE ARE WAITING FOR</span><span className="ta-mini-tag">{plan.checks.filter((c) => c.passed).length} / {plan.checks.length || 5}</span></div>{plan.checks.length ? plan.checks.map((c) => <div key={c.label}><span className={c.passed ? 'ta-check-pass' : 'ta-check-wait'}><Icon name={c.passed ? 'check' : 'clock'} size={14} /></span><span className="ta-check-text"><b>{c.label}</b><span>{c.detail}</span></span><small>{c.passed ? 'Passed' : 'Not yet'}</small></div>) : <p>A complete, current dataset is needed to evaluate the conditions.</p>}<p className="ta-small-note">These are transparent screening rules. Their trading performance has not been validated.</p></section>
+        <section className="ta-panel ta-plan-panel">
+          <div className="ta-panel-topline"><span>{isMetal ? 'METALS PERPETUAL PRICE PLAN' : 'YOUR SPOT TRADE PLAN'}</span><span className={`ta-mini-tag ta-plan-status-${plan.status}`}>{plan.quality === null ? 'Planning only' : `Setup quality ${plan.quality}/100`}</span></div>
+          <h3>{plan.title}</h3><p>{plan.explanation}</p>
+          <div className="ta-plan-levels">
+            <div><span>{plan.side === 'sell' ? 'Sell / exit reference' : plan.entryZone ? 'Entry zone' : 'Entry trigger'}</span><b>{plan.entryZone ? `${priceText(plan.entryZone.low)} – ${priceText(plan.entryZone.high)}` : priceText(plan.entry)}</b></div>
+            <div><span>{plan.side === 'sell' ? 'Reclaim invalidation' : 'Stop loss'}</span><b className="ta-negative">{priceText(plan.stop)}</b></div>
+            <div><span>{plan.side === 'sell' ? 'Next support' : 'Structural resistance reference'}</span><b className="ta-positive">{priceText(plan.target)}</b></div>
+          </div>
+          {trackedTrade ? <button type="button" className="ta-button" onClick={stopTrackingTrade}>Stop tracking this open trade</button>
+            : ['buy', 'strong-buy'].includes(plan.status) && plan.entry !== null && plan.stop !== null && plan.target !== null
+              ? <button type="button" className="ta-button ta-button-primary" onClick={trackCurrentPlan}>Track this plan as an open trade</button>
+              : <p className="ta-plan-wait-note">SELL means exit or reduce an existing spot holding. BUY signals are hypothetical until you decide to enter; the app never places orders.</p>}
+          <details className="ta-risk-details"><summary>Calculate a hypothetical position</summary><div className="ta-plan-quantity"><label htmlFor="ta-capital">Account capital<input id="ta-capital" type="number" min="0.01" step="any" value={riskCapital} onChange={(e) => setRiskCapital(e.target.value)} /></label><label htmlFor="ta-risk-percent">Capital risk %<input id="ta-risk-percent" type="number" min="0.01" max="100" step="0.05" value={riskPercent} onChange={(e) => setRiskPercent(e.target.value)} /></label><span>Risk budget <b>{priceText(position?.riskBudget)}</b></span><span>Estimated size <b>{position ? `${number(position.quantity, 6)} ${isMetal ? 'troy oz' : base}` : '—'}</b></span><span>Notional exposure <b>{priceText(position?.notional)}</b></span><span>Price risk <b>{priceText(position?.priceRisk)}</b></span><span>Fees + slippage estimate <b>{priceText(position?.estimatedCosts)}</b></span><span>Total estimated risk <b>{priceText(position?.totalEstimatedRisk)}</b></span></div>{!position && <p className="ta-negative" role="alert">Enter positive capital, a risk percentage from 0.01 to 100, and a valid entry and stop.</p>}<p className="ta-small-note">Position size is based on your capital risk percentage (default 0.5%) and the structural entry-to-stop distance, plus a 0.30% round-trip fee and slippage estimate. Metal size uses troy ounces; margin, liquidation and funding are not modeled. The resistance level is a reference, not a take-profit order.</p></details>
+        </section>
+        <section className="ta-panel ta-checklist"><div className="ta-panel-topline"><span>SETUP QUALITY BREAKDOWN</span><span className="ta-mini-tag">{plan.quality === null ? '— / 100' : `${plan.quality} / 100`}</span></div>{plan.checks.length ? plan.checks.map((c) => <div key={c.label}><span className={c.points > 0 ? 'ta-check-pass' : 'ta-check-wait'}><Icon name={c.points > 0 ? 'check' : 'clock'} size={14} /></span><span className="ta-check-text"><b>{c.label}</b><span>{c.detail}</span></span><small>{c.points} / {c.maximum}</small></div>) : <p>A strategy trigger and fresh market data are needed before setup quality can be scored.</p>}<p className="ta-small-note">A valid strategy trigger and structural stop are mandatory. The score describes setup quality, not win probability.</p></section>
         <section className="ta-panel ta-levels-panel"><div className="ta-panel-topline"><span>LEVELS THAT MATTER</span><span className="ta-mini-tag">{interval.toUpperCase()} chart</span></div><div className="ta-level-columns">{(['support', 'resistance'] as const).map((kind) => <div key={kind}><h4 className={kind === 'support' ? 'ta-positive' : 'ta-negative'}>{kind === 'support' ? 'Support below' : 'Resistance above'}</h4>{(kind === 'support' ? supportZones : resistanceZones).slice(0, 3).map((z) => <div className="ta-level-row" key={`${z.price}-${z.source}`}><b>{priceText(z.low)} – {priceText(z.high)}</b><small>{z.source}</small><span>{price ? percent((z.price / price - 1) * 100) : '—'}</span></div>)}{(kind === 'support' ? supportZones : resistanceZones).length === 0 && <p className="ta-level-empty">No confirmed {kind} {kind === 'support' ? 'below' : 'above'} price in the loaded {interval.toUpperCase()} history. A new low or high can leave this side empty.</p>}</div>)}</div><p className="ta-small-note">Support is an area where buyers may return. Resistance is an area where sellers may return. A past price turn is a visible peak or dip, confirmed by two completed candles after it. Neither area is guaranteed to hold.</p></section>
         <CalendarPanel data={market.events.data} pending={market.events.isPending} error={market.events.isError} fetching={market.events.isFetching} now={now} onRefresh={() => { void market.events.refetch(); }} />
       </div>}
@@ -240,6 +315,6 @@ export function TechnicalAnalysisPage() {
     </section>
     <div className="ta-workspace-footer"><span><Icon name="shield" size={14} />Signals use completed candles. Live prices keep updating.</span><span>{isMetal ? 'Free Binance Futures feed · USDT · Planning only' : 'Binance Spot · Signals require current data · Planning only'}</span></div>
     {notice && <div className="ta-toast" role="status"><Icon name="check" size={16} />{notice}</div>}
-    {help && <div className="ta-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelp(false); }}><div className="ta-help-modal" ref={helpRef} role="dialog" aria-modal="true" aria-labelledby="ta-help-title"><button className="ta-modal-close ta-icon-button" aria-label="Close dashboard guide" onClick={() => setHelp(false)}><Icon name="close" /></button><span className="ta-eyebrow">A QUICK GUIDE</span><h2 id="ta-help-title">Read the market.<br />Then make your plan.</h2><p>Start with the Buy / Wait reading, check the larger timeframes, and use the chart to see how price reacts at a level.</p><div className="ta-help-steps"><div><b>4H sets the context</b><p>A rising 5-minute candle can happen inside a larger downtrend. The 4H chart helps keep that in perspective.</p></div><div><b>1H evaluates the setup</b><p>Check whether peaks and pullbacks are moving higher and buyers are returning.</p></div><div><b>15m helps time an entry</b><p>Look for a closed-candle recovery, supportive volume and enough possible gain compared with the loss if support fails.</p></div></div><details><summary>What does the technical score measure?</summary><p>Each timeframe scores trend (35 points), momentum (25), structure (25) and directional volume (15). Metals use real Binance perpetual-contract volume. This describes trading on Binance, rather than the entire global gold or silver market. Overall bias weights 4H at 40%, 1H at 35% and 15m at 25%. Scores at +20 or higher are bullish; −20 or lower are bearish. This is rule agreement, not the probability of profit.</p></details><details><summary>How are levels and journal entries calculated?</summary><p>A price turn is a peak or dip with two completed candles after it. Nearby turns form a support or resistance area. Moving averages are marked separately. Rising support joins higher dips; falling resistance joins lower peaks. Two tests make an early dashed guide; three or more make a stronger guide. A meaningful closed-candle break removes that trendline. Metals use Binance Futures candles and volume on the same UTC time grid as the chart; missing recent bars pause setup guidance. The journal records the first complete assessment observed in a 15m candle on this device, with its original timestamp and levels. No historical winning trades are invented.</p></details><details><summary>What are the limits?</summary><p>These rules have not been validated as a profitable strategy. Fees, slippage, news and changes in market conditions affect outcomes. Liquidation maps open at an external provider; futures context is separate from the crypto spot chart. Free metals analysis uses Binance XAU/USDT and XAG/USDT perpetual contracts. These can differ from broker XAU/USD and XAG/USD quotes. Prices, candles and volume come from the same contract. No trading account or API key is needed for public analysis. Quantities are in troy ounces, and the planner does not model margin, liquidation or funding costs. Calendar coverage is limited to selected official releases. Missing or delayed essential data pauses setup guidance.</p></details><button className="ta-button ta-button-primary" onClick={() => setHelp(false)}>Back to the dashboard</button></div></div>}
+    {help && <div className="ta-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelp(false); }}><div className="ta-help-modal" ref={helpRef} role="dialog" aria-modal="true" aria-labelledby="ta-help-title"><button className="ta-modal-close ta-icon-button" aria-label="Close dashboard guide" onClick={() => setHelp(false)}><Icon name="close" /></button><span className="ta-eyebrow">A QUICK GUIDE</span><h2 id="ta-help-title">Read the market.<br />Then make your plan.</h2><p>Start with the Buy / Wait reading, check the larger timeframes, and use the chart to see how price reacts at a level.</p><div className="ta-help-steps"><div><b>4H sets the context</b><p>A rising 5-minute candle can happen inside a larger downtrend. The 4H chart helps keep that in perspective.</p></div><div><b>1H evaluates the setup</b><p>Check whether peaks and pullbacks are moving higher and buyers are returning.</p></div><div><b>The signal timeframe times an entry</b><p>Choose the setup timeframe shown on the signal, then check its completed-candle trigger and structural stop. Volume and larger-timeframe alignment improve quality but do not block every setup.</p></div></div><details><summary>What does the technical score measure?</summary><p>The separate direction score uses EMA trend (35), RSI/MACD momentum (25), swing structure (25) and candle/volume direction (15). Overall bias weights 4H at 40%, 1H at 35% and 15m at 25%; +20 is bullish and −20 bearish. Setup quality scores structure (25), entry location (20), price action (20), momentum (15), timeframe context (10) and volume (10). A completed strategy trigger and a valid structural stop remain mandatory. The quality score is not a probability of profit.</p></details><details><summary>How are levels and journal entries calculated?</summary><p>A price turn is a peak or dip with two completed candles after it. Nearby turns form a support or resistance area. Moving averages are marked separately. Rising support joins higher dips; falling resistance joins lower peaks. Two tests make an early dashed guide; three or more make a stronger guide. A meaningful closed-candle break removes that trendline. Metals use Binance Futures candles and volume on the same UTC time grid as the chart; missing recent bars pause setup guidance. The journal records the first complete assessment observed in a 15m candle on this device, with its original timestamp and levels. No historical winning trades are invented.</p></details><details><summary>What are the limits?</summary><p>These rules have not been validated as a profitable strategy. Fees, slippage, news and changes in market conditions affect outcomes. Liquidation maps open at an external provider; futures context is separate from the crypto spot chart. Free metals analysis uses Binance XAU/USDT and XAG/USDT perpetual contracts. These can differ from broker XAU/USD and XAG/USD quotes. Prices, candles and volume come from the same contract. No trading account or API key is needed for public analysis. Quantities are in troy ounces, and the planner does not model margin, liquidation or funding costs. Calendar coverage is limited to selected official releases. Missing or delayed essential data pauses setup guidance.</p></details><button className="ta-button ta-button-primary" onClick={() => setHelp(false)}>Back to the dashboard</button></div></div>}
   </div>;
 }

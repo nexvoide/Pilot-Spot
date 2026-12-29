@@ -30,6 +30,22 @@ vi.mock("./wallet-storage.js", () => ({
       fake.data.set(key, String(count));
       return count;
     }
+    if (String(command[1]).includes("technical-alert-settings")) {
+      const raw = JSON.parse(fake.data.get(key) ?? "{}") as string[] | Record<string, string>;
+      const settings = Array.isArray(raw)
+        ? Object.fromEntries(raw.map((symbol) => [symbol, `legacy:${symbol}`]))
+        : raw;
+      const symbol = String(command[4]);
+      if (command[5] === 1) {
+        if (!(symbol in settings) && Object.keys(settings).length >= Number(command[6])) return "limit";
+        settings[symbol] ??= String(command[7]);
+      } else {
+        delete settings[symbol];
+      }
+      const encoded = JSON.stringify(settings);
+      fake.data.set(key, encoded);
+      return encoded;
+    }
     const raw = fake.data.get(key) ?? String(command[4]);
     if (String(command[1]).includes("wallet.tags")) {
       const list = JSON.parse(raw) as Array<{
@@ -453,4 +469,52 @@ it("allows the local development frontend to unlock through its proxy", async ()
   } as unknown as ServerResponse;
   await handleApiRequest(request, response);
   expect(code).toBe(200);
+});
+
+it("requires authentication and persists independent Technical Analysis alert toggles", async () => {
+  const path = "/api/wallet-manager/technical-alerts";
+  const get = () => call("/api/technical/alerts");
+  expect((await get()).data).toEqual({ symbols: [] });
+  expect((await call(path, {
+    method: "POST", body: { symbol: "ZECUSDT", enabled: true },
+  })).code).toBe(401);
+  const login = await call("/api/wallet-manager/unlock", {
+    method: "POST", body: { pin: "73928364" },
+  });
+  const cookie = login.headers["set-cookie"].split(";")[0];
+  const toggle = (symbol: string, enabled: boolean) => call(path, {
+    method: "POST", cookie, body: { symbol, enabled },
+  });
+  expect((await toggle("XAUUSDT", true)).data).toEqual({ symbols: ["XAUUSDT"] });
+  await toggle("zecusdt", true);
+  await toggle("BTCUSDT", true);
+  const settingsKey = "spot-ladder:technical-alert-symbols:v1";
+  const previous = JSON.parse(fake.data.get(settingsKey)!);
+  expect((await toggle("BTCUSDT", true)).data).toEqual({
+    symbols: ["BTCUSDT", "XAUUSDT", "ZECUSDT"],
+  });
+  expect(JSON.parse(fake.data.get(settingsKey)!).BTCUSDT).toBe(previous.BTCUSDT);
+  expect((await get()).data).toEqual({ symbols: ["BTCUSDT", "XAUUSDT", "ZECUSDT"] });
+  expect((await toggle("XAUUSDT", false)).data).toEqual({ symbols: ["BTCUSDT", "ZECUSDT"] });
+  expect((await toggle("XAUUSDT", false)).data).toEqual({ symbols: ["BTCUSDT", "ZECUSDT"] });
+  await toggle("BTCUSDT", false);
+  expect((await toggle("ZECUSDT", false)).data).toEqual({ symbols: [] });
+  expect((await get()).data).toEqual({ symbols: [] });
+  await toggle("BTCUSDT", true);
+  expect(JSON.parse(fake.data.get(settingsKey)!).BTCUSDT).not.toBe(previous.BTCUSDT);
+  expect((await toggle("invalid", true)).code).toBe(400);
+  expect((await call(path, { method: "POST", cookie, origin: "https://other.test",
+    body: { symbol: "ETHUSDT", enabled: true },
+  })).code).toBe(403);
+  expect((await get()).data).toEqual({ symbols: ["BTCUSDT"] });
+});
+
+it("reads legacy technical alert lists and empty Lua objects safely", async () => {
+  const key = "spot-ladder:technical-alert-symbols:v1";
+  fake.data.set(key, '["ZECUSDT","BTCUSDT"]');
+  expect((await call("/api/technical/alerts")).data).toEqual({ symbols: ["BTCUSDT","ZECUSDT"] });
+  fake.data.set(key, "{}");
+  expect((await call("/api/technical/alerts")).data).toEqual({ symbols: [] });
+  fake.data.set(key, '{"INVALID":true}');
+  expect((await call("/api/technical/alerts")).code).toBe(503);
 });

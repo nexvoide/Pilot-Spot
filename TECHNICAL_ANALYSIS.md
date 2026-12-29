@@ -18,8 +18,8 @@ These contract prices can differ from a forex broker's XAU/USD/XAG/USD spot feed
 - A compact **Overview** paragraph for readers unfamiliar with chart analysis.
 - Aggressor trades, optional funding/open interest and external liquidation links.
 - BTC context for crypto, and explicit contract/source context for metals.
-- Conditional price planning with quantity, entry, invalidation, resistance,
-  notional exposure, estimated price loss before costs and reward/risk.
+- Conditional price planning with structural entry/stop levels and position
+  sizing from configurable capital risk (default 0.5%) plus fee/slippage costs.
 - Independent free official BLS and Fed calendars, recent cached schedules and
   expiring verified backup dates, with source status and Pakistan time. This is
   not a complete news/calendar service.
@@ -57,26 +57,41 @@ only completed candles. Swings need two completed candles to their right before
 confirmation; recovery tags appear at that confirmation time.
 
 Each timeframe scores aligned EMA trend (35), RSI/MACD momentum (25), swing
-structure (25), and above-average candle direction/volume (15). Flat candles
-add no directional volume vote. Both crypto and metals contracts use actual
-exchange volume. Overall bias weights 4h 40%, 1h 35%, and 15m 25%. At +20 it is
-bullish; at -20 it is bearish. This transparent score is not a statistical
-probability or a validated trading edge.
+structure (25), and directional candle/volume (15). Flat candles add no
+directional volume vote. Overall direction weights 4h 40%, 1h 35%, and 15m 25%.
+At +20 it is bullish; at -20 it is bearish. This direction score is separate from
+setup quality and is not a statistical probability or a validated trading edge.
 
-The planning panel needs current prices and at least 220 completed candles on
-each essential timeframe (15m/1h/4h), including contiguous recent bars. It pauses for stale prices, recent missing
-candles or unavailable essential history. New listings can still show a chart
-and partial indicators. Optional funding/calendar failures are separate. VWAP
-uses completed candles in the current UTC session; it is absent until that
-session has completed candles.
+The signal engine independently evaluates completed 5m, 15m and 1h candles,
+using 1h and 4h as broader context. BUY candidates can come from a trend
+pullback, early recovery, resistance breakout or repeated range-support bounce.
+Each candidate gets a 0–100 setup-quality score: structure 25, entry location
+20, price action 20, momentum 15, higher-timeframe context 10, and volume 10.
+Scores 80–100 are STRONG BUY, 65–79 BUY, 50–64 WATCH, and below 50 WAIT. A
+strategy-specific completed-candle trigger and valid risk structure are always
+required. Volume and higher-timeframe agreement improve quality but do not
+universally block valid pullback or recovery setups.
 
-A candidate entry uses eligible support below the live price. Invalidation is
-below its lower edge with a 0.75× 15m ATR buffer; the target is eligible overhead
-resistance. Full alignment also requires constructive 4h/1h context, a 15m EMA20
-recovery with RSI above 45, completed volume at least 1.2× the previous-20-candle
-mean, and at least 1.5:1 theoretical reward/risk. A covered nearby high-impact
-event prompts reassessment. No orders are placed. Metals exposure is not required
-margin; leverage, liquidation, funding costs, fees and slippage are not modeled.
+Initial BUY stops use the signal timeframe's latest ATR(14) and confirmed
+structure: below a confirmed liquidity-sweep wick and support reclaim when one
+is present, otherwise below the relevant confirmed swing low, with a 0.30 ATR
+buffer. The position calculator derives quantity from capital at risk and adds a
+0.30% round-trip fee/slippage estimate; it does not use a fixed percentage price
+stop. After price reaches 1R and a higher low is confirmed on the signal
+timeframe, a structural trailing stop can rise below that low by the same ATR
+buffer. A stop never moves down. BUY and structural SELL triggers use closed
+candles; stop exits compare the active stop with the live quote. Structural
+resistance is displayed only as a reference. There are no fixed take-profit
+levels, and SELL means review exiting or reducing a spot holding, not opening a
+short. The app does not place orders.
+
+Fresh 1h and 4h context and at least 220 completed candles on a candidate entry
+timeframe are required. A stale or incomplete entry timeframe is skipped; stale
+1h/4h context or a stale live quote pauses setup guidance. Recent candle gaps
+also mark a timeframe stale. VWAP uses completed candles in the current UTC
+session and is absent until that session has completed candles. Funding, news and
+other optional context do not gate technical signals. A covered scheduled event
+within 90 minutes prompts reassessment of new entries.
 
 ## Chart levels
 
@@ -138,6 +153,40 @@ entries. It is not a backtest, account sync or notification service. Legacy USD
 metals records retain their original identifiers rather than being relabeled as
 USDT contract trades.
 
+## Continuous WhatsApp signals
+
+The existing `/api/wallet-alerts` QStash worker now also scans Technical Analysis
+markets, using the same Redis connection, GREEN-API credentials and WhatsApp
+group as Whale Tracking. All assets are OFF by default. Select a market and use
+its WhatsApp alert toggle beside the asset selector; unlock with the existing
+wallet manager PIN if prompted. Enable up to 30 individual USDT pairs. Only these
+Redis-persisted selections are scanned. Switching OFF retires alert-side trade
+state and rejects queued alerts for that subscription, even after re-enabling.
+A message already being sent may still arrive. The old `TECHNICAL_ALERT_SYMBOLS`
+environment variable does not enable assets. The page can close; the scheduled
+worker keeps signal fingerprints, active alert-side trades, trailing stops and
+pending messages in Redis. A fingerprint contains the signal timeframe, side,
+setup and last closed candle, so repeated cron runs do not resend the same
+candle's signal. Only BUY, STRONG BUY, SELL and stop exits enter the queue.
+
+The worker checks every minute after running
+`node --env-file=.env.local scripts/setup-wallet-alerts.mjs`. Re-run that command
+to update an existing five-minute schedule. A stop uses the current quote and
+does not wait for candle closure, but serverless scheduling means the observation
+can still be delayed by a minute or more; it is not an exchange-hosted stop order.
+QStash or provider downtime can delay checks. GREEN-API does not expose a
+transactional idempotency key, so a network interruption after provider
+acceptance but before queue acknowledgement can still produce a duplicate.
+
+## Structural stop and sizing checks
+
+Engine tests cover the sweep-wick stop calculation, the 0.30 same-timeframe ATR
+buffer, higher-low trailing after 1R, monotonic stop movement, and capital-risk
+size calculations including estimated costs. Alert tests cover PKT message
+formatting, repeated-signal deduplication, queued retry, and live-price stop
+exit. These synthetic checks validate implementation rules; they do not
+establish profitability.
+
 ## Validation
 
 Provider checks cover real Binance-shaped OHLC/volume, UTC duration/alignment,
@@ -169,10 +218,20 @@ Evaluate historical and forward results with trading costs before using these
 screening rules to risk money. No profitability or win rate is claimed.
 
 
-## V10 interpretation and source limits
+## V11 signal interpretation and source limits
 
-Buy timing always evaluates completed 15m candles with 1h/4h context, even when another chart timeframe is selected. Horizontal zones follow the selected chart; planning support can come from 1h/4h. An early two-test trendline is dashed, three or more tests are stronger evidence, and its extension is a guide. A meaningful candle-close break invalidates it. Past assessments in the journal are never rewritten.
+BUY and SELL setups evaluate completed 5m, 15m and 1h candles independently with 1h/4h context, even when another chart timeframe is selected. Horizontal zones follow the selected chart; strategy levels use confirmed swings from the signal timeframe and relevant higher timeframes. An early two-test trendline is dashed, three or more tests are stronger evidence, and its extension is a guide. A meaningful candle-close break invalidates it. Past assessments in the journal are never rewritten.
 
 Fundamental context is independent from the technical score. Headlines are not automatically treated as positive or negative. The official publisher, publication date and last successful check are shown. A missing or stale news source is not interpreted as “no bad news.” Profiles cover BTC, ETH, SOL and ZEC. Metals use daily US Treasury XML feeds plus the selected BLS/Fed calendar. No circulating-supply counter, market-cap estimate, calibrated success percentage or exact institutional funding trail is fabricated.
 
 V10 validation: the feature/navigation/API tests pass; the full suite retains the pre-existing wallet-alert assertion expecting `$2.00M` while the formatter returns `$2M`. This formatting-only failure is outside the analysis/map changes. See the release receipt for exact checks.
+
+## V11 signal engine validation
+
+Focused signal tests cover pullbacks, early recovery with bearish 4h context,
+breakouts, range bounces, structural exits, failed support, resistance reversal,
+overbought-only false sells, extension limits, invalid net reward/risk and live
+tracked stop/target checks. The full repository test suite passes. This
+repository contains no historical OHLCV fixture, so no real-history comparison
+or backtest was run. Synthetic tests validate the stated rules only and do not
+establish profitability.

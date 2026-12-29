@@ -77,6 +77,9 @@
 .ta-score-caption { margin-top: .5rem; color: #7d8da5; font-size: .75rem; }
 .ta-decision { display: flex; align-items: center; justify-content: center; gap: .4rem; padding: .65rem .5rem; margin-top: 1.3rem; border: 1px solid #69533880; border-radius: .45rem; background: #31291f70; color: #e6c482; font-size: .875rem; font-weight: 550; }
 .ta-decision-aligned { color: var(--ta-green); background: #19372b; border-color: #315344; }
+.ta-decision-buy, .ta-decision-strong-buy { color: var(--ta-green); background: #19372b; border-color: #315344; }
+.ta-decision-sell { color: #ff829d; background: #38222c; border-color: #704254; }
+.ta-decision-hold { color: #b9a7ec; background: #29243b; border-color: #4c4269; }
 .ta-decision-unavailable { color: #a4b4cc; border-color: #3b495d; background: #1c2738; }
 .ta-why-panel, .ta-tape-panel { padding: 1.1rem; }
 .ta-reason { display: flex; align-items: flex-start; gap: .7rem; padding: 1rem 0; border-bottom: 1px solid #26303e; }
@@ -180,7 +183,8 @@
 .ta-plan-panel, .ta-checklist, .ta-levels-panel, .ta-event-panel { padding: 1.3rem; }
 .ta-plan-panel h3 { margin-top: .9rem; color: #e4edf9; font-size: 1.25rem; font-weight: 550; letter-spacing: -.03em; }
 .ta-plan-panel > p:not(.ta-small-note) { max-width: 40rem; margin-top: .5rem; color: #93a6c2; font-size: .875rem; line-height: 1.7; }
-.ta-plan-status-aligned { color: #5cdbb1; background: #1a332b; border-color: #35564b; }
+.ta-plan-status-buy, .ta-plan-status-strong-buy { color: #5cdbb1; background: #1a332b; border-color: #35564b; }
+.ta-plan-status-sell { color: #ff829d; background: #38222c; border-color: #704254; }
 .ta-plan-levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin: 1.3rem 0; padding-bottom: 1.1rem; border-bottom: 1px solid #2a3545; }
 .ta-plan-levels > div { display: grid; gap: .45rem; }
 .ta-plan-levels span { color: #8195b0; font-size: .75rem; }
@@ -419,6 +423,7 @@
 /* V10: one clear decision, with optional detail. */
 .ta-signal-summary { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 1rem; align-items: start; border: 1px solid #68553a; border-left: 3px solid #e6c482; background: linear-gradient(120deg,#252219,#131b26 70%); padding: 1.25rem; border-radius: 14px; }
 .ta-signal-summary.is-ready { border-color: #316d5b; border-left-color: #65dfb9; background: linear-gradient(120deg,#142e27,#131b26 70%); }
+.ta-signal-summary.is-sell { border-color: #704254; border-left-color: #ff829d; background: linear-gradient(120deg,#30202a,#131b26 70%); }
 .ta-signal-symbol { display: grid; place-items: center; width: 40px; height: 40px; background: #e6c48216; border-radius: 50%; color: #e6c482; }
 .is-ready .ta-signal-symbol { color: #65dfb9; background: #65dfb916; }
 .ta-signal-summary h2 { margin-top: .3rem; font-size: 1.5rem; line-height: 1.25; letter-spacing: -.03em; }
@@ -471,3 +476,27 @@
 }
 .app-shell-terminal { grid-template-columns: minmax(0, 1fr); }
 .app-shell-terminal > .app-main, .app-shell-terminal > .site-header { min-width: 0; }
+
+/* Per-asset WhatsApp alert settings stay beside market selection. */
+.ta-market-bar { flex-wrap: wrap; }
+.ta-alert-control {
+  display: flex; flex: 1 0 100%; align-items: center; flex-wrap: wrap;
+  gap: .6rem .85rem; min-width: 0; padding-top: .7rem; border-top: 1px solid var(--ta-border);
+}
+.ta-alert-switch { min-height: 2.3rem; gap: .55rem; padding: .4rem .7rem; }
+.ta-alert-switch strong { min-width: 2rem; font-size: .78rem; color: var(--ta-muted); }
+.ta-alert-switch.is-enabled { color: var(--ta-green); border-color: #34584a; background: #163029; }
+.ta-alert-switch.is-enabled strong { color: var(--ta-green); }
+.ta-alert-switch-track { display: inline-flex; align-items: center; width: 2rem; height: 1.15rem; padding: .15rem; border-radius: 1rem; background: #455266; flex: 0 0 auto; }
+.ta-alert-switch-track i { width: .85rem; height: .85rem; border-radius: 50%; background: #e2eaf3; transition: transform 150ms; }
+.ta-alert-switch.is-enabled .ta-alert-switch-track { background: #238c70; }
+.ta-alert-switch.is-enabled .ta-alert-switch-track i { transform: translateX(.85rem); }
+.ta-alert-control-copy { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; color: var(--ta-muted); font-size: .8rem; }
+.ta-alert-pin-form { display: flex; flex-basis: 100%; align-items: center; flex-wrap: wrap; gap: .5rem; font-size: .85rem; }
+.ta-alert-pin-form input { min-width: 0; max-width: 9rem; border: 1px solid #37465c; background: #0d141f; color: #eaf0f8; padding: .5rem .7rem; border-radius: .4rem; }
+.ta-alert-control-error { flex-basis: 100%; color: var(--ta-red); line-height: 1.5; }
+@media (max-width: 700px) {
+  .ta-alert-control { gap: .5rem; }
+  .ta-alert-switch { font-size: .8rem; }
+  .ta-alert-pin-form input { max-width: 7rem; }
+}
