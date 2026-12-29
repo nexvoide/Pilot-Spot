@@ -58,6 +58,27 @@ let queue: string[];
 let lock: string | null;
 const now = Date.UTC(2026, 11, 29, 6, 0);
 
+const buyPlan = {
+  status: "strong-buy", side: "buy", entry: 100, stop: 95, target: 110,
+  setup: "Trend Pullback", timeframe: "15m", quality: 90,
+  explanation: "A completed support reclaim confirmed the setup.",
+};
+const sellPlan = {
+  status: "sell", side: "sell", setup: "Bearish Breakdown", timeframe: "15m",
+};
+function savedPair(symbol = "BTCUSDT") {
+  return JSON.parse(state ?? "{}")[symbol];
+}
+function advance(minutes = 15, newCandle = true) {
+  const timestamp = Date.now() + minutes * 60_000;
+  vi.setSystemTime(timestamp);
+  if (newCandle) mocks.study.mockReturnValue({ closedAt: timestamp - 1 });
+}
+function messages(): string[] {
+  return mocks.deliver.mock.calls.map(([message]) => message);
+}
+
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(now);
@@ -80,17 +101,7 @@ beforeEach(() => {
   mocks.metalQuote.mockResolvedValue({ price: 100 });
   mocks.metalCandles.mockResolvedValue({ candles: [] });
   mocks.study.mockReturnValue({ closedAt: now - 1 });
-  mocks.build.mockReturnValue({
-    status: "strong-buy",
-    side: "buy",
-    entry: 100,
-    stop: 95,
-    target: 110,
-    setup: "Trend Pullback",
-    timeframe: "15m",
-    quality: 90,
-    explanation: "A completed support reclaim confirmed the setup.",
-  });
+  mocks.build.mockReturnValue(buyPlan);
   mocks.updateStop.mockImplementation((trade) => trade);
   mocks.deliver.mockResolvedValue(undefined);
   mocks.redis.mockImplementation(async (command: (string | number)[]) => {
@@ -315,4 +326,179 @@ describe("Technical Analysis WhatsApp alerts", () => {
     });
     expect(queue).toHaveLength(0);
   });
+
+  it("ignores varying SELL signals and prices while flat, including legacy flat state", async () => {
+    state = JSON.stringify({
+      BTCUSDT: { subscriptionId: "btc-subscription", lastSignalKey: "15m:sell:Bearish Breakdown:1000", trade: null },
+    });
+    mocks.build.mockReturnValue(sellPlan);
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    advance(16);
+    mocks.ticker.mockResolvedValue({ price: "98" });
+    mocks.build.mockReturnValue({ ...sellPlan, setup: "Resistance Reversal", timeframe: "5m" });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(savedPair().trade).toBeNull();
+    expect(mocks.deliver).not.toHaveBeenCalled();
+    expect(mocks.updateStop).not.toHaveBeenCalled();
+  });
+
+  it("permanently alternates BUY → HOLD → SELL → new BUY across scheduled runs", async () => {
+    await runTechnicalAlerts();
+    const firstTrade = savedPair().trade;
+    advance();
+    mocks.build.mockReturnValue({ ...buyPlan, status: "buy", timeframe: "5m" });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(savedPair().trade.openedAt).toBe(firstTrade.openedAt);
+    advance();
+    mocks.build.mockReturnValue({ status: "hold" });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    advance();
+    mocks.build.mockReturnValue(sellPlan);
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    const exitAt = Date.now();
+    expect(savedPair()).toMatchObject({ trade: null, lastExitAt: exitAt });
+    advance();
+    mocks.build.mockReturnValue({ ...sellPlan, setup: "Resistance Reversal" });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(savedPair().lastExitAt).toBe(exitAt);
+    // A BUY on a different timeframe is not a new entry if that candle
+    // closed before the previous virtual position exited.
+    mocks.study.mockReturnValue({ closedAt: exitAt - 1 });
+    mocks.build.mockReturnValue({ ...buyPlan, status: "buy", timeframe: "1h" });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    advance();
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(savedPair().trade.openedAt).toBeGreaterThan(exitAt);
+    advance();
+    mocks.build.mockReturnValue(sellPlan);
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages().map((message) => message.split("\n")[0])).toEqual([
+      "🟢 CANDLELINE — STRONG BUY SIGNAL",
+      "🔴 CANDLELINE — SELL SIGNAL",
+      "🟢 CANDLELINE — BUY SIGNAL",
+      "🔴 CANDLELINE — SELL SIGNAL",
+    ]);
+  });
+
+  it("keeps trailing stops across runs, exits once, and rejects pre-stop BUY candles", async () => {
+    await runTechnicalAlerts();
+    advance();
+    mocks.ticker.mockResolvedValue({ price: "112" });
+    mocks.updateStop.mockImplementationOnce((trade) => ({
+      ...trade, stop: 105, oneRReachedAt: now + 60_000, trailingActive: true,
+    }));
+    mocks.build.mockReturnValue({ status: "hold" });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(savedPair().trade).toMatchObject({ stop: 105, initialStop: 95, trailingActive: true });
+    advance(1, false);
+    mocks.ticker.mockResolvedValue({ price: "104" });
+    const candlesReadBeforeExit = mocks.klines.mock.calls.length;
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(mocks.klines.mock.calls.length).toBe(candlesReadBeforeExit);
+    expect(messages()[1]).toContain("Reason: SL hit at $105.00");
+    const stoppedAt = Date.now();
+    expect(savedPair()).toMatchObject({ trade: null, lastExitAt: stoppedAt });
+    advance(1, false);
+    mocks.build.mockReturnValue(sellPlan);
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    advance(1, false);
+    mocks.build.mockReturnValue(buyPlan);
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(savedPair().lastExitAt).toBe(stoppedAt);
+    advance();
+    mocks.ticker.mockResolvedValue({ price: "100" });
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()).toHaveLength(3);
+  });
+
+  it("does not silently close an active trade when a SELL lacks a closed candle", async () => {
+    await runTechnicalAlerts();
+    advance();
+    mocks.build.mockReturnValue(sellPlan);
+    mocks.study.mockReturnValue({ closedAt: null });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(savedPair().trade).not.toBeNull();
+    advance();
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(savedPair().trade).toBeNull();
+  });
+
+  it("keeps BUY before its SELL even if the first BUY delivery fails", async () => {
+    mocks.deliver.mockRejectedValueOnce(new Error("provider unavailable"));
+    await expect(runTechnicalAlerts()).rejects.toThrow("provider unavailable");
+    const openedAt = savedPair().trade.openedAt;
+    expect(JSON.parse(queue[0]).positionOpenedAt).toBe(openedAt);
+    advance();
+    mocks.build.mockReturnValue(sellPlan);
+    expect((await runTechnicalAlerts())).toMatchObject({ queued: 1, sent: 2 });
+    expect(messages().slice(1).map((message) => message.split("\n")[0])).toEqual([
+      "🟢 CANDLELINE — STRONG BUY SIGNAL",
+      "🔴 CANDLELINE — SELL SIGNAL",
+    ]);
+    expect(savedPair().trade).toBeNull();
+    expect(queue).toHaveLength(0);
+    advance();
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+  });
+
+  it("maintains independent lifecycle states for BTC, ZEC, and Gold", async () => {
+    mocks.subscriptions = { BTCUSDT: "btc-subscription", ZECUSDT: "zec-subscription", XAUUSDT: "gold-subscription" };
+    mocks.ticker.mockImplementation(async (symbol) => ({ price: symbol === "BTCUSDT" ? "100" : "200" }));
+    mocks.metalQuote.mockResolvedValue({ price: 300 });
+    mocks.build.mockImplementation((_studies, price) =>
+      price === 100 ? buyPlan : sellPlan,
+    );
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(savedPair("BTCUSDT").trade).not.toBeNull();
+    expect(savedPair("ZECUSDT").trade).toBeNull();
+    expect(savedPair("XAUUSDT").trade).toBeNull();
+    advance();
+    mocks.build.mockImplementation((_studies, price) =>
+      price === 200 ? { ...buyPlan, entry: 200, stop: 195 } : sellPlan,
+    );
+    expect((await runTechnicalAlerts()).sent).toBe(2);
+    expect(savedPair("BTCUSDT").trade).toBeNull();
+    expect(savedPair("ZECUSDT").trade).not.toBeNull();
+    expect(savedPair("XAUUSDT").trade).toBeNull();
+    expect(messages().filter((message) => message.includes("SELL SIGNAL"))).toEqual([
+      expect.stringContaining("BTC/USDT"),
+    ]);
+  });
+
+  it("drops an unverified legacy ordinary SELL but retains previously opened trades", async () => {
+    state = JSON.stringify({ BTCUSDT: {
+      subscriptionId: "btc-subscription",
+      lastSignalKey: "15m:buy:Trend Pullback:1000",
+      trade: { entry: 100, stop: 95, initialStop: 95, target: null, setup: "Trend Pullback", timeframe: "15m", openedAt: now - 1000 },
+    } });
+    queue.push(JSON.stringify({
+      subscriptionId: "btc-subscription", symbol: "BTCUSDT",
+      key: "5m:sell:Resistance Reversal:999", message: "old unsupported SELL",
+    }));
+    mocks.build.mockReturnValue(sellPlan);
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()[0]).toContain("CANDLELINE — SELL SIGNAL");
+    expect(messages()[0]).not.toContain("old unsupported SELL");
+    expect(savedPair().trade).toBeNull();
+  });
+
+  it("uses the Redis lock to prevent overlapping workers from opening duplicate positions", async () => {
+    let releaseQuote!: () => void;
+    let quoteStarted!: () => void;
+    const started = new Promise<void>((resolve) => { quoteStarted = resolve; });
+    const wait = new Promise<void>((resolve) => { releaseQuote = resolve; });
+    mocks.ticker.mockImplementationOnce(async () => {
+      quoteStarted();
+      await wait;
+      return { price: "100" };
+    });
+    const first = runTechnicalAlerts();
+    await started;
+    await expect(runTechnicalAlerts()).rejects.toMatchObject({ code: "TECHNICAL_ALERT_CHECK_BUSY" });
+    releaseQuote();
+    expect((await first).sent).toBe(1);
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(messages()).toHaveLength(1);
+  });
+
 });

@@ -167,7 +167,27 @@ environment variable does not enable assets. The page can close; the scheduled
 worker keeps signal fingerprints, active alert-side trades, trailing stops and
 pending messages in Redis. A fingerprint contains the signal timeframe, side,
 setup and last closed candle, so repeated cron runs do not resend the same
-candle's signal. Only BUY, STRONG BUY, SELL and stop exits enter the queue.
+candle's signal. The worker enforces the virtual spot position lifecycle for
+each enabled asset independently:
+
+- Flat: only a confirmed BUY or STRONG BUY opens a virtual position. Bearish
+  market readings do not send standalone SELL messages.
+- Holding: additional BUY signals are ignored. The existing reversal and
+  structural-stop/trailing-stop logic manages the active position.
+- Exit: exactly one SELL or STOP LOSS EXIT transition closes the position.
+  Another exit is impossible until a fresh BUY opens a new position.
+- Re-entry: the BUY's completed candle must close after the prior exit
+  timestamp, even if its timeframe or strategy differs.
+
+The state and queued transitions are persisted atomically under the existing
+Redis worker lock. Failed sends retry in FIFO order, so a queued BUY stays
+ahead of its SELL. Existing active virtual trades and enabled asset settings
+survive upgrades. Pending ordinary SELL records from the earlier worker
+without evidence that a BUY opened a position are discarded; legacy BUY and
+protective-stop records can still drain. Earlier delivered alerts cannot
+be recalled. This lifecycle is for WhatsApp signals only; the chart's market
+assessment remains unchanged and the virtual position does not confirm an
+actual exchange fill.
 
 The worker checks every minute after running
 `node --env-file=.env.local scripts/setup-wallet-alerts.mjs`. Re-run that command

@@ -55,11 +55,15 @@ const tradeSchema = z.object({
 const pairStateSchema = z.object({
   subscriptionId: z.string().optional(),
   lastSignalKey: z.string().nullable(),
+  lastExitAt: z.number().int().positive().optional(),
   trade: tradeSchema.nullable(),
 });
 const stateSchema = z.record(z.string(), pairStateSchema);
 const queuedAlertSchema = z.object({
   subscriptionId: z.string(),
+  // New events identify the virtual BUY that opened their position. The
+  // optional field allows safe draining of records from the previous release.
+  positionOpenedAt: z.number().int().positive().optional(),
   key: z.string(),
   symbol: z.string(),
   message: z.string(),
@@ -67,7 +71,9 @@ const queuedAlertSchema = z.object({
 type PairState = z.infer<typeof pairStateSchema>;
 type State = z.infer<typeof stateSchema>;
 type QueuedAlert = z.infer<typeof queuedAlertSchema>;
-type SignalEvent = Omit<QueuedAlert, "subscriptionId">;
+type SignalEvent = Omit<QueuedAlert, "subscriptionId" | "positionOpenedAt"> & {
+  positionOpenedAt: number;
+};
 
 const market = new MarketDataService();
 const metals = new MetalsDataService();
@@ -242,7 +248,7 @@ function signalKey(
   )
     return null;
   const closedAt = studies[plan.timeframe]?.closedAt;
-  return closedAt === null || closedAt === undefined
+  return closedAt === null || closedAt === undefined || !Number.isSafeInteger(closedAt) || closedAt <= 0
     ? null
     : `${plan.timeframe}:${plan.status}:${plan.setup}:${closedAt}`;
 }
@@ -255,30 +261,60 @@ function mapSellReason(
     : "Market reversal";
 }
 
+/** An alert closes exactly the virtual position that was opened by a BUY. */
+function closePosition(
+  symbol: string,
+  trade: TrackedTrade,
+  key: string,
+  price: number,
+  reason: "Market reversal" | "Structural breakdown" | "SL hit",
+  now: number,
+): { next: PairState; event: SignalEvent } {
+  return {
+    next: { lastSignalKey: key, lastExitAt: now, trade: null },
+    event: {
+      key,
+      symbol,
+      positionOpenedAt: trade.openedAt,
+      message: formatTechnicalSellAlert({
+        symbol,
+        price,
+        reason,
+        detectedAt: new Date(now),
+        ...(reason === "SL hit" ? { stop: trade.stop } : {}),
+      }),
+    },
+  };
+}
+
+function stopPosition(symbol: string, trade: TrackedTrade, price: number, now: number) {
+  return closePosition(
+    symbol,
+    trade,
+    `stop:${symbol}:${trade.openedAt}:${trade.stop}`,
+    price,
+    "SL hit",
+    now,
+  );
+}
+
 async function inspectSymbol(
   symbol: string,
   previous: PairState | undefined,
   now: number,
 ): Promise<{ next: PairState; event?: SignalEvent }> {
+  // The trade stored in Redis is the lifecycle state; a bearish chart alone
+  // does not imply that a spot position exists.
   const trade = previous?.trade ?? null;
+  const remembered = {
+    lastSignalKey: previous?.lastSignalKey ?? null,
+    lastExitAt: previous?.lastExitAt,
+  };
+
   if (trade) {
     const livePrice = await getLivePrice(symbol);
     if (livePrice <= trade.stop) {
-      const key = `stop:${symbol}:${trade.openedAt}:${trade.stop}`;
-      return {
-        next: { lastSignalKey: key, trade: null },
-        event: {
-          key,
-          symbol,
-          message: formatTechnicalSellAlert({
-            symbol,
-            price: livePrice,
-            stop: trade.stop,
-            reason: "SL hit",
-            detectedAt: new Date(now),
-          }),
-        },
-      };
+      return stopPosition(symbol, trade, livePrice, now);
     }
     const { studies } = await getStudies(symbol, now, livePrice);
     const updatedTrade = updateTrackedTradeStop(
@@ -287,97 +323,70 @@ async function inspectSymbol(
       livePrice,
     );
     if (livePrice <= updatedTrade.stop) {
-      const key = `stop:${symbol}:${updatedTrade.openedAt}:${updatedTrade.stop}`;
-      return {
-        next: { lastSignalKey: key, trade: null },
-        event: {
-          key,
-          symbol,
-          message: formatTechnicalSellAlert({
-            symbol,
-            price: livePrice,
-            stop: updatedTrade.stop,
-            reason: "SL hit",
-            detectedAt: new Date(now),
-          }),
-        },
-      };
+      return stopPosition(symbol, updatedTrade, livePrice, now);
     }
     const plan = buildTradePlan(studies, livePrice, true, updatedTrade);
     if (plan.status === "sell") {
       const key = signalKey(plan, studies);
-      if (!key)
-        return {
-          next: { lastSignalKey: previous?.lastSignalKey ?? null, trade: null },
-        };
-      return {
-        next: { lastSignalKey: key, trade: null },
-        ...(key !== previous?.lastSignalKey
-          ? {
-              event: {
-                key,
-                symbol,
-                message: formatTechnicalSellAlert({
-                  symbol,
-                price: livePrice,
-                  reason: mapSellReason(plan.setup),
-                  detectedAt: new Date(now),
-                }),
-              },
-            }
-          : {}),
-      };
+      // Never silently retire a position when its exit evidence is incomplete.
+      // Keep monitoring the updated protective stop and retry the analysis.
+      if (key) {
+        return closePosition(
+          symbol, updatedTrade, key, livePrice, mapSellReason(plan.setup), now,
+        );
+      }
     }
-    return {
-      next: {
-        lastSignalKey: previous?.lastSignalKey ?? null,
-        trade: updatedTrade,
-      },
-    };
+    // HOLD/WAIT and even another BUY cannot open a second position.
+    return { next: { ...remembered, trade: updatedTrade } };
   }
 
   const { price, studies } = await getStudies(symbol, now);
   const plan = buildTradePlan(studies, price, true);
+  const waiting = { next: { ...remembered, trade: null } };
+  // Flat: only an actionable BUY can open a virtual spot position.
+  if (plan.status !== "buy" && plan.status !== "strong-buy") return waiting;
+
   const key = signalKey(plan, studies);
-  if (!key || key === previous?.lastSignalKey) {
-    return {
-      next: { lastSignalKey: previous?.lastSignalKey ?? null, trade: null },
-    };
-  }
-  if (plan.status === "buy" || plan.status === "strong-buy") {
-    const nextTrade = newBuyTrade(plan, now);
-    return {
-      next: { lastSignalKey: key, trade: nextTrade },
-      event: {
-        key,
-        symbol,
-        message: formatTechnicalBuyAlert({
-          symbol,
-          timeframe: nextTrade.timeframe,
-          entry: nextTrade.entry,
-          stop: nextTrade.stop,
-          setup: nextTrade.setup,
-          score: plan.quality ?? 0,
-          reason: plan.explanation,
-          strong: plan.status === "strong-buy",
-          detectedAt: new Date(now),
-        }),
-      },
-    };
-  }
+  const closedAt = plan.timeframe ? studies[plan.timeframe]?.closedAt : null;
+  if (!key || key === previous?.lastSignalKey || closedAt == null) return waiting;
+
+  // After an exit, reject buy setups based on candles completed before (or
+  // during) that exit. A newly closed candle may supply the next entry.
+  if (previous?.lastExitAt !== undefined && closedAt <= previous.lastExitAt)
+    return waiting;
+
+  const nextTrade = newBuyTrade(plan, now);
   return {
-    next: { lastSignalKey: key, trade: null },
+    next: { ...remembered, lastSignalKey: key, trade: nextTrade },
     event: {
       key,
       symbol,
-      message: formatTechnicalSellAlert({
+      positionOpenedAt: nextTrade.openedAt,
+      message: formatTechnicalBuyAlert({
         symbol,
-        price,
-        reason: mapSellReason(plan.setup),
+        timeframe: nextTrade.timeframe,
+        entry: nextTrade.entry,
+        stop: nextTrade.stop,
+        setup: nextTrade.setup,
+        score: plan.quality ?? 0,
+        reason: plan.explanation,
+        strong: plan.status === "strong-buy",
         detectedAt: new Date(now),
       }),
     },
   };
+}
+
+/**
+ * The old worker could enqueue ordinary SELL messages while flat. Pending
+ * legacy BUY and protective-stop records are known to be position transitions;
+ * an unmarked ordinary SELL is ambiguous and must not be delivered. Existing
+ * active trades remain in Redis, and all new exits carry their opening time.
+ */
+function isPositionTransition(alert: QueuedAlert): boolean {
+  if (alert.positionOpenedAt !== undefined) return true;
+  return /^(?:5m|15m|1h|4h|1d):(?:buy|strong-buy):[^:]+:\d+$/.test(alert.key)
+    || alert.key.startsWith(`stop:${alert.symbol}:`);
 }
 
 export async function runTechnicalAlerts(): Promise<{
@@ -472,6 +481,7 @@ export async function runTechnicalAlerts(): Promise<{
       }
       if (
         alert &&
+        isPositionTransition(alert) &&
         (await getTechnicalAlertSettings())[alert.symbol] === alert.subscriptionId
       ) {
         await deliverWhatsAppMessage(alert.message);
