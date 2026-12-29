@@ -117,7 +117,7 @@ describe('technical dashboard market calculations', () => {
   });
 });
 
-describe('independent BUY and SELL setups', () => {
+describe('multi-timeframe BUY and SELL setups', () => {
   it('finds a bullish trend pullback without requiring bullish 4-hour context or 1.2x volume', () => {
     const entry = tail(makeStudy('15m', { structure: 'bullish', turns: singleSupportAndTargets }),
       { open: 100.2, high: 101, low: 99.8, close: 100.2 },
@@ -164,13 +164,13 @@ describe('independent BUY and SELL setups', () => {
       { index: 240, price: 105, type: 'high' as const },
       { index: 260, price: 110, type: 'high' as const },
     ];
-    const entry = tail(makeStudy('5m', { structure: 'mixed', turns, ema20: 103, relativeVolume: 1.3 }),
+    const entry = tail(makeStudy('15m', { structure: 'mixed', turns, ema20: 103, relativeVolume: 1.3 }),
       { open: 104, high: 105, low: 103.8, close: 104.5 },
       { open: 104.5, high: 106.4, low: 104.2, close: 106, volume: 130 });
     const plan = buildTradePlan(entryHistory(entry), 106, true);
     expect(plan.status).toMatch(/^(buy|strong-buy)$/);
     expect(plan.setup).toBe('Breakout');
-    expect(plan.timeframe).toBe('5m');
+    expect(plan.timeframe).toBe('15m');
     expect(plan.target).toBeGreaterThan(plan.entry!);
   });
 
@@ -241,14 +241,14 @@ describe('independent BUY and SELL setups', () => {
     expect(noSignal.status).toBe('wait');
   });
 
-  it('generates SELL / EXIT when a broken support retest fails and when resistance rejects price', () => {
+  it('exits on a meaningful failed retest, not a lone resistance rejection', () => {
     const turns = [
       { index: 200, price: 101, type: 'low' as const },
       { index: 220, price: 95, type: 'low' as const },
       { index: 230, price: 105, type: 'high' as const },
       { index: 250, price: 110, type: 'high' as const },
     ];
-    const failed = tail(makeStudy('15m', { turns }),
+    const failed = tail(makeStudy('15m', { turns, rsi: 41, previousRsi: 48, macdHistogram: -0.3, previousHistogram: -0.1 }),
       { open: 100.7, high: 101, low: 100.2, close: 100.5 },
       { open: 101, high: 101.3, low: 100, close: 100.3 });
     expect(buildTradePlan(entryHistory(failed), 100.3, true).setup).toBe('Failed Support');
@@ -257,8 +257,124 @@ describe('independent BUY and SELL setups', () => {
       { open: 103, high: 104, low: 102.8, close: 103.5 },
       { open: 105.2, high: 106.4, low: 103.8, close: 104 });
     const reversalPlan = buildTradePlan(entryHistory(reversal), 104, true);
-    expect(reversalPlan.status).toBe('sell');
-    expect(reversalPlan.setup).toBe('Resistance Reversal');
+    expect(reversalPlan.status).toBe('wait');
+  });
+
+  it('recognizes an hourly resistance reversal only after actual swing support loss', () => {
+    const turns = [
+      { index: 230, price: 101, type: 'low' as const },
+      { index: 240, price: 110, type: 'high' as const },
+      { index: 260, price: 105, type: 'high' as const },
+    ];
+    const hourly = tail(makeStudy('1h', { turns, structure: 'bearish', rsi: 39, previousRsi: 55, macdHistogram: -0.3, previousHistogram: -0.1, relativeVolume: 1.3, ema20: 103 }),
+      { open: 104, high: 105.3, low: 103.5, close: 104.8 },
+      { open: 104.8, high: 105, low: 99.8, close: 100.4 });
+    const plan = buildTradePlan(entryHistory(hourly, 30, 30), 100.4, true);
+    expect(plan.status).toBe('sell');
+    expect(plan.setup).toBe('Resistance Reversal');
+    expect(plan.timeframe).toBe('1h');
+    expect(plan.referenceLevel).toBeCloseTo(100.8);
+  });
+
+  it('ignores standalone 5m breakouts and breakdowns', () => {
+    const turns = [
+      { index: 230, price: 100, type: 'low' as const },
+      { index: 240, price: 105, type: 'high' as const },
+    ];
+    const microBuy = tail(makeStudy('5m', { turns, structure: 'bullish', relativeVolume: 1.5 }),
+      { close: 104.5 }, { open: 104.5, high: 106.4, low: 104.2, close: 106 });
+    expect(buildTradePlan(entryHistory(microBuy), 106, true).status).toBe('wait');
+    const microSell = tail(makeStudy('5m', { turns, structure: 'bearish', rsi: 35, previousRsi: 48, relativeVolume: 2 }),
+      { close: 100.8 }, { open: 100.8, high: 101, low: 98, close: 98.9 });
+    const tracked = { entry: 102, stop: 96, target: null, setup: 'Trend Pullback' as const, timeframe: '15m' as const, openedAt: NOW - 3600000 };
+    expect(buildTradePlan(entryHistory(microSell), 98.9, true, tracked).status).toBe('hold');
+  });
+
+  it('allows a fresh 5m reclaim only with established 15m structure, using 15m ATR and stop', () => {
+    const parent = makeStudy('15m', { turns: risingLowsAndTargets, structure: 'bullish', atr: 4 });
+    const prior = tail(parent, { open: 100.3, close: 100.2 }, { open: 100.2, high: 100.3, low: 99.4, close: 100.0, closeTime: NOW - 600001 });
+    // Shift parent candle timestamps consistently so only the trigger is newer.
+    prior.candles = prior.candles.map((c, i) => ({ ...c, openTime: c.openTime - 600000, closeTime: parent.candles[i].closeTime - 600000 }));
+    const fast = tail(makeStudy('5m', { atr: 0.5, relativeVolume: 1.3 }),
+      { open: 99.8, high: 100.1, low: 99.6, close: 99.8 },
+      { open: 99.8, high: 101.2, low: 99.6, close: 101 });
+    const history = entryHistory(prior, 30, 30);
+    history['5m'] = fast;
+    const plan = buildTradePlan(history, 101, true);
+    expect(plan.status).toMatch(/^(buy|strong-buy)$/);
+    expect(plan.timeframe).toBe('15m');
+    expect(plan.triggerTimeframe).toBe('5m');
+    expect(plan.signalClosedAt).toBe(fast.closedAt);
+    expect(plan.stop).toBeCloseTo(98.2); // parent sweep wick 99.4 − 1.2 ATR buffer
+    expect(buildTradePlan(entryHistory(fast), 101, true).status).toBe('wait');
+  });
+
+  it('does not chase a valid closed setup if the live quote has already moved or lost support', () => {
+    const entry = tail(makeStudy('15m', { structure: 'bullish', turns: singleSupportAndTargets }),
+      { open: 100.2, high: 101, low: 99.8, close: 100.2 },
+      { open: 100.2, high: 101.8, low: 99.8, close: 101 });
+    const history = entryHistory(entry);
+    expect(buildTradePlan(history, 101.2, true).entry).toBe(101.2);
+    expect(buildTradePlan(history, 105, true).status).toBe('wait');
+    expect(buildTradePlan(history, 99.8, true).status).toBe('wait');
+  });
+
+  it('discards an older hourly breakdown after a newer primary reclaim and considers the fresh BUY', () => {
+    const hourly = tail(makeStudy('1h', { turns: [
+      { index: 230, price: 100, type: 'low' }, { index: 240, price: 110, type: 'high' }, { index: 260, price: 108, type: 'high' },
+    ], structure: 'bearish', rsi: 35, previousRsi: 50, macdHistogram: -0.4, previousHistogram: -0.1, relativeVolume: 2 }),
+    { open: 101, high: 102, low: 100.7, close: 101 },
+    { open: 101, high: 101.1, low: 98.8, close: 99 });
+    hourly.candles = hourly.candles.map(c => ({ ...c, openTime: c.openTime - 1800000, closeTime: c.closeTime - 1800000 }));
+    hourly.closedAt = hourly.candles.at(-1)!.closeTime;
+    const buy = tail(makeStudy('15m', { structure: 'bullish', turns: singleSupportAndTargets, relativeVolume: 1.3 }),
+      { open: 100, high: 100.5, low: 99.8, close: 100.2 },
+      { open: 100.2, high: 101.5, low: 99.8, close: 101 });
+    const history = entryHistory(buy, -30, 30);
+    history['1h'] = hourly;
+    expect(buildTradePlan(history, 101, true).status).toMatch(/^(buy|strong-buy)$/);
+    // Reclaim invalidates the historical SELL even if the live quote dips again.
+    expect(buildTradePlan(history, 99.5, true).status).not.toBe('sell');
+    const tracked = { entry: 98, stop: 96, target: null, setup: 'Trend Pullback' as const, timeframe: '15m' as const, openedAt: NOW - 7200000 };
+    expect(buildTradePlan(history, 101, true, tracked).status).toBe('hold');
+  });
+
+  it('evaluates both valid sides instead of giving an older bearish candidate absolute priority', () => {
+    const hourly = tail(makeStudy('1h', { turns: [{ index: 230, price: 104, type: 'low' }], rsi: 48, previousRsi: 49, relativeVolume: 1.0 }),
+      { open: 105, high: 105.5, low: 104.5, close: 105 },
+      { open: 105, high: 105.1, low: 102, close: 103 });
+    hourly.candles = hourly.candles.map(c => ({ ...c, openTime: c.openTime - 1800000, closeTime: c.closeTime - 1800000 }));
+    hourly.closedAt = hourly.candles.at(-1)!.closeTime;
+    expect(buildTradePlan(entryHistory(hourly, 30, 30), 101, true).status).toBe('sell');
+    const entry = tail(makeStudy('15m', { structure: 'bullish', turns: singleSupportAndTargets, relativeVolume: 1.5 }),
+      { open: 100.2, close: 100.2 }, { open: 100.2, high: 101.8, low: 99.8, close: 101 });
+    const history = entryHistory(entry, 30, 30);
+    history['1h'] = hourly;
+    expect(buildTradePlan(history, 101, true).status).toBe('strong-buy');
+  });
+
+  it('does not exit on a shallow support breach or a weak bearish score', () => {
+    const turns = [{ index: 230, price: 101, type: 'low' as const }];
+    const shallow = tail(makeStudy('15m', { turns, structure: 'bearish', rsi: 40, previousRsi: 50 }),
+      { close: 101.5 }, { open: 101.5, high: 102, low: 99.9, close: 100.7 });
+    expect(buildTradePlan(entryHistory(shallow, -30, -40), 100.7, true).status).toBe('wait');
+    const weak = tail(makeStudy('15m', { turns, structure: 'mixed', rsi: 40, previousRsi: 50, relativeVolume: 0.5 }),
+      { close: 101.5 }, { open: 101.5, high: 102, low: 99.9, close: 100.3 });
+    // Mixed structure + one momentum vote + opposing contexts = 60/100.
+    expect(buildTradePlan(entryHistory(weak, 30, 30), 100.3, true).status).toBe('wait');
+  });
+
+  it('requires new structural evidence after a position opens; live trailing stops still exit above entry', () => {
+    const breakdown = tail(makeStudy('15m', { turns: [
+      { index: 230, price: 101, type: 'low' },
+    ], structure: 'bearish', rsi: 35, previousRsi: 42, relativeVolume: 1.3 }),
+      { open: 102, high: 102.2, low: 101.2, close: 102 },
+      { open: 102, high: 102.1, low: 99.8, close: 100.4 });
+    const history = entryHistory(breakdown, -30, -40);
+    const tracked = { entry: 103, stop: 95, target: null, setup: 'Trend Pullback' as const, timeframe: '15m' as const, openedAt: NOW };
+    expect(buildTradePlan(history, 100.4, true, tracked).status).toBe('hold');
+    expect(buildTradePlan(history, 100.4, true, { ...tracked, openedAt: NOW - 3600000 }).status).toBe('sell');
+    expect(buildTradePlan({}, 104, true, { ...tracked, stop: 105, initialStop: 95, trailingActive: true }).title).toContain('STOP LOSS EXIT');
   });
 
   it('monitors a tracked stop from live price without waiting for new candle data', () => {

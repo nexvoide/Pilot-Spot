@@ -181,6 +181,42 @@ describe("Technical Analysis WhatsApp alerts", () => {
     expect(sell).toContain("Reason: SL hit at $95.00");
   });
 
+  it("includes the primary setup, fast trigger candle and structural reason in actual worker messages", async () => {
+    mocks.build.mockReturnValue({ ...buyPlan, triggerTimeframe: "5m", signalClosedAt: now - 1, referenceLevel: 99.5 });
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()[0]).toContain("Timeframe: 15 min setup · 5 min trigger");
+    expect(messages()[0]).toContain("Trigger Level: $99.50");
+    expect(messages()[0]).toContain("Candle Closed: 29 Dec 2026, 11:00 PKT");
+    expect(savedPair().trade.timeframe).toBe("15m");
+    advance();
+    mocks.build.mockReturnValue({ ...sellPlan, quality: 78, signalClosedAt: Date.now() - 1, referenceLevel: 99.2 });
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()[1]).toContain("Timeframe: 15 min");
+    expect(messages()[1]).toContain("Strategy: Bearish Breakdown");
+    expect(messages()[1]).toContain("Setup Score: 78/100");
+    expect(messages()[1]).toContain("Broken Support: $99.20");
+    expect(messages()[1]).toContain("Candle Closed: 29 Dec 2026, 11:15 PKT");
+    expect(savedPair().trade).toBeNull();
+    advance();
+    // Parent candle may still be older than exit; use the new completed 5m trigger.
+    mocks.study.mockReturnValue({ closedAt: now - 1 });
+    mocks.build.mockReturnValue({ ...buyPlan, triggerTimeframe: "5m", signalClosedAt: Date.now() - 1 });
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(savedPair().trade.timeframe).toBe("15m");
+  });
+
+  it("rechecks the live quote after history retrieval and exits a crossed stop", async () => {
+    state = JSON.stringify({ BTCUSDT: {
+      subscriptionId: "btc-subscription", lastSignalKey: null,
+      trade: { entry: 100, stop: 95, initialStop: 95, target: null, setup: "Trend Pullback", timeframe: "15m", openedAt: now - 1000 },
+    } });
+    mocks.ticker.mockResolvedValueOnce({ price: "100" }).mockResolvedValueOnce({ price: "94.9" });
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()[0]).toContain("STOP LOSS EXIT");
+    expect(messages()[0]).toContain("15 min structural stop · live quote");
+    expect(mocks.build).not.toHaveBeenCalled();
+  });
+
   it("queues and sends a confirmed BUY once, then retains its trade state without duplicate alerts", async () => {
     await expect(runTechnicalAlerts()).resolves.toEqual({
       checked: 1,

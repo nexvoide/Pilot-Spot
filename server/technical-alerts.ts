@@ -112,6 +112,9 @@ function pairName(symbol: string): string {
 export function formatTechnicalBuyAlert(input: {
   symbol: string;
   timeframe: TerminalInterval;
+  triggerTimeframe?: TerminalInterval;
+  signalClosedAt?: number;
+  referenceLevel?: number;
   entry: number;
   stop: number;
   setup: string;
@@ -125,7 +128,9 @@ export function formatTechnicalBuyAlert(input: {
       ? "🟢 CANDLELINE — STRONG BUY SIGNAL"
       : "🟢 CANDLELINE — BUY SIGNAL",
     `Pair: ${pairName(input.symbol)}`,
-    `Timeframe: ${intervalNames[input.timeframe]}`,
+    `Timeframe: ${intervalNames[input.timeframe]}${input.triggerTimeframe && input.triggerTimeframe !== input.timeframe ? ` setup · ${intervalNames[input.triggerTimeframe]} trigger` : ""}`,
+    ...(input.signalClosedAt !== undefined ? [`Candle Closed: ${formatTime(new Date(input.signalClosedAt + 1))}`] : []),
+    ...(input.referenceLevel !== undefined ? [`Trigger Level: ${priceText(input.referenceLevel)}`] : []),
     `Entry Price: ${priceText(input.entry)}`,
     `Stop Loss: ${priceText(input.stop)}`,
     `Strategy: ${input.setup}`,
@@ -141,6 +146,11 @@ export function formatTechnicalSellAlert(input: {
   reason: "Market reversal" | "Structural breakdown" | "SL hit";
   detectedAt: Date;
   stop?: number;
+  timeframe?: TerminalInterval;
+  setup?: string;
+  score?: number;
+  signalClosedAt?: number;
+  referenceLevel?: number;
 }): string {
   const heading =
     input.reason === "SL hit"
@@ -154,6 +164,11 @@ export function formatTechnicalSellAlert(input: {
     heading,
     `Pair: ${pairName(input.symbol)}`,
     `Current Price: ${priceText(input.price)}`,
+    ...(input.timeframe ? [`Timeframe: ${intervalNames[input.timeframe]}${input.reason === "SL hit" ? " structural stop · live quote" : ""}`] : []),
+    ...(input.setup ? [`Strategy: ${input.setup}`] : []),
+    ...(input.score !== undefined ? [`Setup Score: ${input.score}/100`] : []),
+    ...(input.referenceLevel !== undefined ? [`Broken Support: ${priceText(input.referenceLevel)}`] : []),
+    ...(input.signalClosedAt !== undefined ? [`Candle Closed: ${formatTime(new Date(input.signalClosedAt + 1))}`] : []),
     detail,
     `Time: ${formatTime(input.detectedAt)}`,
   ].join("\n");
@@ -176,13 +191,11 @@ async function getLivePrice(symbol: string): Promise<number> {
 async function getStudies(
   symbol: string,
   now: number,
-  livePrice?: number,
 ): Promise<{
   price: number;
   studies: Partial<Record<TerminalInterval, TechnicalStudy>>;
 }> {
   const isMetal = metalMarkets.some((item) => item.symbol === symbol);
-  const quotePromise = livePrice === undefined ? getLivePrice(symbol) : Promise.resolve(livePrice);
   const candlePromises: Promise<MarketCandle[]>[] = SCAN_INTERVALS.map(
     (interval) =>
       isMetal
@@ -193,10 +206,10 @@ async function getStudies(
             .getKlines(symbol, interval, SCAN_LIMIT)
             .then((result) => result.candles),
   );
-  const [price, datasets] = await Promise.all([
-    quotePromise,
-    Promise.all(candlePromises),
-  ]);
+  const datasets = await Promise.all(candlePromises);
+  // Check the actual quote after history retrieval, not a potentially stale
+  // snapshot captured before the candles arrived.
+  const price = await getLivePrice(symbol);
   const studies = Object.fromEntries(
     SCAN_INTERVALS.map((interval, index) => [
       interval,
@@ -247,7 +260,7 @@ function signalKey(
     !["buy", "strong-buy", "sell"].includes(plan.status)
   )
     return null;
-  const closedAt = studies[plan.timeframe]?.closedAt;
+  const closedAt = plan.signalClosedAt ?? studies[plan.triggerTimeframe ?? plan.timeframe]?.closedAt;
   return closedAt === null || closedAt === undefined || !Number.isSafeInteger(closedAt) || closedAt <= 0
     ? null
     : `${plan.timeframe}:${plan.status}:${plan.setup}:${closedAt}`;
@@ -269,6 +282,7 @@ function closePosition(
   price: number,
   reason: "Market reversal" | "Structural breakdown" | "SL hit",
   now: number,
+  plan?: ReturnType<typeof buildTradePlan>,
 ): { next: PairState; event: SignalEvent } {
   return {
     next: { lastSignalKey: key, lastExitAt: now, trade: null },
@@ -281,7 +295,13 @@ function closePosition(
         price,
         reason,
         detectedAt: new Date(now),
-        ...(reason === "SL hit" ? { stop: trade.stop } : {}),
+        timeframe: plan?.timeframe ?? trade.timeframe,
+        ...(reason === "SL hit" ? { stop: trade.stop } : {
+          setup: plan?.setup ?? undefined,
+          score: plan?.quality ?? undefined,
+          signalClosedAt: plan?.signalClosedAt,
+          referenceLevel: plan?.referenceLevel,
+        }),
       }),
     },
   };
@@ -316,23 +336,25 @@ async function inspectSymbol(
     if (livePrice <= trade.stop) {
       return stopPosition(symbol, trade, livePrice, now);
     }
-    const { studies } = await getStudies(symbol, now, livePrice);
+    const { studies, price } = await getStudies(symbol, now);
+    if (price <= trade.stop) return stopPosition(symbol, trade, price, now);
     const updatedTrade = updateTrackedTradeStop(
       trade,
       studies[trade.timeframe],
-      livePrice,
+      price,
+      now,
     );
-    if (livePrice <= updatedTrade.stop) {
-      return stopPosition(symbol, updatedTrade, livePrice, now);
+    if (price <= updatedTrade.stop) {
+      return stopPosition(symbol, updatedTrade, price, now);
     }
-    const plan = buildTradePlan(studies, livePrice, true, updatedTrade);
+    const plan = buildTradePlan(studies, price, true, updatedTrade);
     if (plan.status === "sell") {
       const key = signalKey(plan, studies);
       // Never silently retire a position when its exit evidence is incomplete.
       // Keep monitoring the updated protective stop and retry the analysis.
       if (key) {
         return closePosition(
-          symbol, updatedTrade, key, livePrice, mapSellReason(plan.setup), now,
+          symbol, updatedTrade, key, price, mapSellReason(plan.setup), now, plan,
         );
       }
     }
@@ -347,7 +369,7 @@ async function inspectSymbol(
   if (plan.status !== "buy" && plan.status !== "strong-buy") return waiting;
 
   const key = signalKey(plan, studies);
-  const closedAt = plan.timeframe ? studies[plan.timeframe]?.closedAt : null;
+  const closedAt = plan.signalClosedAt ?? (plan.timeframe ? studies[plan.triggerTimeframe ?? plan.timeframe]?.closedAt : null);
   if (!key || key === previous?.lastSignalKey || closedAt == null) return waiting;
 
   // After an exit, reject buy setups based on candles completed before (or
@@ -365,6 +387,9 @@ async function inspectSymbol(
       message: formatTechnicalBuyAlert({
         symbol,
         timeframe: nextTrade.timeframe,
+        triggerTimeframe: plan.triggerTimeframe,
+        signalClosedAt: closedAt,
+        referenceLevel: plan.referenceLevel,
         entry: nextTrade.entry,
         stop: nextTrade.stop,
         setup: nextTrade.setup,

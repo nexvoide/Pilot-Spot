@@ -29,6 +29,18 @@ describe('signal summary', () => {
     expect(open).toHaveBeenCalledOnce();
   });
 
+  it('distinguishes a primary setup from its 5m trigger and displays the trigger level', () => {
+    render(<SignalSummary plan={{ ...plan, status: 'buy', triggerTimeframe: '5m', referenceLevel: 99.5 }} closedAt={Date.UTC(2026, 11, 29, 6) - 1} newsLabel="Official feed checked" onFundamentals={() => {}} />);
+    expect(screen.getByText('TREND PULLBACK · 15M SETUP · 5M TRIGGER')).toBeInTheDocument();
+    expect(screen.getByText(/Level \$99.50.*Last 5M candle closed/)).toBeInTheDocument();
+  });
+
+  it('labels a live stop exit rather than pretending a closed candle caused it', () => {
+    render(<SignalSummary plan={{ ...plan, status: 'sell', title: 'STOP LOSS EXIT · active structural stop reached', quality: null }} closedAt={Date.now()} newsLabel="Official feed checked" onFundamentals={() => {}} />);
+    expect(screen.getByRole('heading', { name: 'STOP LOSS EXIT' })).toBeInTheDocument();
+    expect(screen.getByText(/Live quote reached protective stop/)).toBeInTheDocument();
+  });
+
   it('does not treat a stale news label as a technical setup check', () => {
     const data = { coverage: 'project', news: { state: 'checked', lastSuccessAt: 1000 } } as Fundamentals;
     expect(fundamentalNewsLabel(data, 1000 + 30 * 60000)).toBe('Earlier news check');

@@ -10,7 +10,7 @@ These contract prices can differ from a forex broker's XAU/USD/XAG/USD spot feed
 ## Included
 
 - Candlesticks, crosshair, zoom, pan, fullscreen and reset.
-- 5m, 15m, 1h, 4h and daily views with independent completed-candle assessments.
+- 5m, 15m, 1h, 4h and daily views with completed-candle readings; signals use the multi-timeframe rules below.
 - EMA 9/20/50/200, Wilder RSI/ATR/ADX, MACD 12/26/9, directional indicators,
   Bollinger Bands 20/2, stochastic %K, MFI, UTC session VWAP and relative volume.
 - Confirmed swing zones and labeled dynamic EMA references, with S1/S2 and
@@ -62,17 +62,31 @@ directional volume vote. Overall direction weights 4h 40%, 1h 35%, and 15m 25%.
 At +20 it is bullish; at -20 it is bearish. This direction score is separate from
 setup quality and is not a statistical probability or a validated trading edge.
 
-The signal engine independently evaluates completed 5m, 15m and 1h candles,
-using 1h and 4h as broader context. BUY candidates can come from a trend
+The signal engine uses 4h market direction and 1h structure as context.
+Primary setups come from completed 15m and 1h candles. A completed 5m candle
+can time an entry only after a primary chart establishes support/structure
+or confirmed resistance. A 5m-only BUY or SELL is not permitted. BUY candidates can come from a trend
 pullback, early recovery, resistance breakout or repeated range-support bounce.
 Each candidate gets a 0–100 setup-quality score: structure 25, entry location
 20, price action 20, momentum 15, higher-timeframe context 10, and volume 10.
 Scores 80–100 are STRONG BUY, 65–79 BUY, 50–64 WATCH, and below 50 WAIT. A
 strategy-specific completed-candle trigger and valid risk structure are always
 required. Volume and higher-timeframe agreement improve quality but do not
-universally block valid pullback or recovery setups.
+universally block valid pullback or recovery setups. The current quote must
+still be above the trigger, within 0.75 primary ATR above it, and above the
+structural stop; an extended move or lost trigger waits for a fresh setup.
 
-Initial BUY stops use the signal timeframe's latest ATR(14) and confirmed
+SELL requires a qualified 15m or 1h closed-candle support breakdown or failed
+retest (at least 0.15 ATR below a confirmed swing support), bearish candle
+action, bearish structural or momentum evidence, and quality ≥65/100.
+Resistance rejection alone is not an exit. A newer primary reclaim or a live
+quote back across the broken support invalidates/suppresses the stale SELL.
+Both sides are evaluated when flat; conflicting setups without a clear
+newer, stronger confirmation remain WATCH. A tracked trade only considers
+new technical exit evidence after its opening time, while protective stop
+exits use the live quote regardless of candle timeframe.
+
+Initial BUY stops use the primary setup timeframe's latest ATR(14) and confirmed
 structure: below a confirmed liquidity-sweep wick and support reclaim when one
 is present, otherwise below the relevant confirmed swing low, with a 0.30 ATR
 buffer. The position calculator derives quantity from capital at risk and adds a
@@ -86,7 +100,7 @@ levels, and SELL means review exiting or reducing a spot holding, not opening a
 short. The app does not place orders.
 
 Fresh 1h and 4h context and at least 220 completed candles on a candidate entry
-timeframe are required. A stale or incomplete entry timeframe is skipped; stale
+timeframe are required. A stale or incomplete setup timeframe is skipped; stale
 1h/4h context or a stale live quote pauses setup guidance. Recent candle gaps
 also mark a timeframe stale. VWAP uses completed candles in the current UTC
 session and is absent until that session has completed candles. Funding, news and
@@ -166,14 +180,14 @@ A message already being sent may still arrive. The old `TECHNICAL_ALERT_SYMBOLS`
 environment variable does not enable assets. The page can close; the scheduled
 worker keeps signal fingerprints, active alert-side trades, trailing stops and
 pending messages in Redis. A fingerprint contains the signal timeframe, side,
-setup and last closed candle, so repeated cron runs do not resend the same
+setup and actual trigger candle close (including a qualified 5m trigger), so repeated cron runs do not resend the same
 candle's signal. The worker enforces the virtual spot position lifecycle for
 each enabled asset independently:
 
 - Flat: only a confirmed BUY or STRONG BUY opens a virtual position. Bearish
   market readings do not send standalone SELL messages.
-- Holding: additional BUY signals are ignored. The existing reversal and
-  structural-stop/trailing-stop logic manages the active position.
+- Holding: additional BUY signals are ignored. Only qualified new 15m/1h structural exits and
+  structural-stop/trailing-stop logic manage the active position.
 - Exit: exactly one SELL or STOP LOSS EXIT transition closes the position.
   Another exit is impossible until a fresh BUY opens a new position.
 - Re-entry: the BUY's completed candle must close after the prior exit
@@ -185,9 +199,11 @@ ahead of its SELL. Existing active virtual trades and enabled asset settings
 survive upgrades. Pending ordinary SELL records from the earlier worker
 without evidence that a BUY opened a position are discarded; legacy BUY and
 protective-stop records can still drain. Earlier delivered alerts cannot
-be recalled. This lifecycle is for WhatsApp signals only; the chart's market
-assessment remains unchanged and the virtual position does not confirm an
-actual exchange fill.
+be recalled. This lifecycle is for WhatsApp signals only; the chart has separate browser-local
+tracking and the virtual position does not confirm an actual exchange fill.
+Both use the same technical engine. The page's existing event override remains
+local to the page. New alerts show the setup timeframe, strategy, score, level
+and completed trigger candle; stop exits identify the live protective stop.
 
 The worker checks every minute after running
 `node --env-file=.env.local scripts/setup-wallet-alerts.mjs`. Re-run that command
@@ -240,7 +256,7 @@ screening rules to risk money. No profitability or win rate is claimed.
 
 ## V11 signal interpretation and source limits
 
-BUY and SELL setups evaluate completed 5m, 15m and 1h candles independently with 1h/4h context, even when another chart timeframe is selected. Horizontal zones follow the selected chart; strategy levels use confirmed swings from the signal timeframe and relevant higher timeframes. An early two-test trendline is dashed, three or more tests are stronger evidence, and its extension is a guide. A meaningful candle-close break invalidates it. Past assessments in the journal are never rewritten.
+BUY and SELL setups evaluate primary 15m/1h candles with 4h context; 5m is entry timing only for established primary setups, even when another chart timeframe is selected. Horizontal zones follow the selected chart; strategy levels use confirmed swings from the signal timeframe and relevant higher timeframes. An early two-test trendline is dashed, three or more tests are stronger evidence, and its extension is a guide. A meaningful candle-close break invalidates it. Past assessments in the journal are never rewritten.
 
 Fundamental context is independent from the technical score. Headlines are not automatically treated as positive or negative. The official publisher, publication date and last successful check are shown. A missing or stale news source is not interpreted as “no bad news.” Profiles cover BTC, ETH, SOL and ZEC. Metals use daily US Treasury XML feeds plus the selected BLS/Fed calendar. No circulating-supply counter, market-cap estimate, calibrated success percentage or exact institutional funding trail is fabricated.
 

@@ -1,5 +1,9 @@
 # Candlelane — Market workspace v12
 
+## Multi-timeframe Technical Analysis update
+
+15m and 1h drive primary BUY/SELL setups, with 4h context. A 5m candle may time an established primary BUY, not independently trigger a trade or an exit. SELL requires meaningful confirmed structure loss and quality ≥65; reclaimed levels suppress stale bearish signals. Entries respect the live quote and primary structural stop, and WhatsApp messages identify the setup, trigger timeframe, quality and level. Existing per-asset toggles, virtual position lifecycle, no fixed TP, and wallet alerts remain intact. See [MULTI_TIMEFRAME_UPDATE.md](MULTI_TIMEFRAME_UPDATE.md) and [TECHNICAL_ANALYSIS.md](TECHNICAL_ANALYSIS.md).
+
 ## V12: continuous, automatic flow motion
 
 Both the world map and each market's asset network now use one persistent animation loop. Connection identity and packet progress survive live updates, selection changes and ranking changes. Speed eases automatically with the recent pressure relative to each endpoint's own five-minute trading baseline. There is no manual 1x/2x speed control; Pause remains available.
