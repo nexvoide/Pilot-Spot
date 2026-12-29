@@ -145,13 +145,22 @@ export function studyMarket(input: MarketCandle[], interval: TerminalInterval, n
 }
 
 export const signalConfig = Object.freeze({
-  strongBuyQuality: 80,
-  buyQuality: 65,
+  strongBuyQuality: 85,
+  buyQuality: 75,
+  // Faster confirmation is reserved for a high-quality, decisive 15m reclaim.
+  fastBuyBodyAtr: 0.35,
+  fastBuyCloseLocation: 0.7,
+  fastBuyTriggerBufferAtr: 0.1,
+  fastBuyMaxQuoteRetraceAtr: 0.25,
+  fastBuyPostExitBars: 3,
   sellQuality: 65,
   sellBreakBufferAtr: 0.15,
   watchQuality: 50,
   recoveryRsiMinimum: 40,
   stopAtrBuffer: 0.3,
+  stopSweepLookbackBars: 12,
+  maximumStopDistancePercent: 1.5,
+  reentryConfirmationBars: 2,
   maximumEntryExtensionAtr: 0.75,
   breakoutRelativeVolume: 1.2,
   normalRelativeVolume: 0.8,
@@ -171,6 +180,8 @@ export interface TrackedTrade {
   setup: SignalSetup;
   timeframe: TerminalInterval;
   openedAt: number;
+  stopTimeframe?: TerminalInterval;
+  entryReference?: number;
 }
 export interface SignalCheck { label: string; passed: boolean; detail: string; points: number; maximum: number }
 export interface TradePlan {
@@ -183,9 +194,13 @@ export interface TradePlan {
   side: 'buy' | 'sell' | 'none';
   setup: SignalSetup | null;
   timeframe: TerminalInterval | null;
-  /** Setup timeframe owns the structural stop; trigger may be a faster closed candle. */
+  /** Setup and execution confirmation are separate; new stops only use 15m. */
   triggerTimeframe?: TerminalInterval;
+  confirmationBars?: 1 | 2;
   signalClosedAt?: number;
+  setupClosedAt?: number;
+  stopTimeframe?: TerminalInterval;
+  stopSweepAt?: number;
   referenceLevel?: number;
   quality: number | null;
   title: string;
@@ -193,6 +208,8 @@ export interface TradePlan {
   checks: SignalCheck[];
   tracked: boolean;
 }
+
+export interface ReentryContext { lastExitAt: number; lastExitLevel?: number }
 
 interface SwingZone extends TechnicalZone { lastIndex: number }
 interface SetupCandidate {
@@ -208,7 +225,10 @@ interface SetupCandidate {
   checks: SignalCheck[];
   triggerLevel: number;
   triggerTimeframe: TerminalInterval;
+  confirmationBars?: 1 | 2;
   confirmedAt: number;
+  setupClosedAt?: number;
+  stopSweepAt?: number;
   reclaimLevel?: number;
   riskValid: boolean;
   explanation: string;
@@ -340,21 +360,20 @@ function netRewardRisk(entry: number, stop: number, target: number): number | nu
   return reward > 0 && risk > 0 ? reward / risk : null;
 }
 
-function structuralLowForBuy(study: TechnicalStudy, invalidationLevel: number, entry: number): { low: number; swept: boolean } | null {
-  const turns = [...(study.turns ?? [])].filter((turn) => turn.type === 'low');
-  const firstRecentIndex = Math.max(0, study.candles.length - 12);
-  for (let index = study.candles.length - 1; index >= firstRecentIndex; index--) {
+/** Only a recent, still-intact sweep of a previously confirmed 15m swing low. */
+function structuralLowForBuy(study: TechnicalStudy, entry: number): { low: number; closedAt: number } | null {
+  if (study.interval !== '15m' || !study.fresh || !study.sufficient || !study.atr || study.atr <= 0) return null;
+  const turns = study.turns.filter((turn) => turn.type === 'low');
+  const first = Math.max(0, study.candles.length - signalConfig.stopSweepLookbackBars);
+  for (let index = study.candles.length - 1; index >= first; index--) {
     const candle = study.candles[index];
-    const sweptTurn = turns
-      .filter((turn) => turn.index <= index - 2 && candle.low < turn.price && candle.close > turn.price)
-      .sort((a, b) => b.index - a.index)[0];
-    if (sweptTurn) return { low: candle.low, swept: true };
+    const swept = turns.some((turn) => turn.index <= index - 3 && index - turn.index <= 100 && study.candles[index - 1]?.close >= turn.price && candle.low < turn.price && candle.close > turn.price);
+    if (swept && candle.low < entry && candle.low > 0
+      && study.candles.slice(index + 1).every((later) => later.low >= candle.low)) {
+      return { low: candle.low, closedAt: candle.closeTime };
+    }
   }
-  const confirmedLow = turns
-    .filter((turn) => turn.index < study.candles.length - 2 && turn.price < entry && study.candles.length - turn.index <= 100)
-    .sort((a, b) => b.index - a.index)[0];
-  const low = confirmedLow?.price ?? invalidationLevel;
-  return Number.isFinite(low) && low > 0 && low < entry ? { low, swept: false } : null;
+  return null;
 }
 
 /** Moves a long protective stop only after 1R and a new confirmed higher low. */
@@ -371,7 +390,7 @@ export function updateTrackedTradeStop(
   const oneRReachedAt = trade.oneRReachedAt
     ?? (Number.isFinite(livePrice) && livePrice >= trade.entry + (trade.entry - initialStop) ? now : undefined);
   const base = { ...trade, initialStop, oneRReachedAt, trailingActive: trade.trailingActive ?? false };
-  if (!study || !study.fresh || !study.sufficient || study.atr === null || study.atr <= 0 || !Number.isFinite(livePrice) || livePrice <= 0 || oneRReachedAt === undefined) return base;
+  if (!study || study.interval !== '15m' || !study.fresh || !study.sufficient || study.atr === null || study.atr <= 0 || !Number.isFinite(livePrice) || livePrice <= 0 || oneRReachedAt === undefined) return base;
   const lows = [...(study.turns ?? [])]
     .filter((turn) => turn.type === 'low')
     .sort((a, b) => a.index - b.index);
@@ -385,7 +404,7 @@ export function updateTrackedTradeStop(
   if (!Number.isFinite(candidateStop) || candidateStop <= trade.stop || candidateStop >= livePrice) {
     return base;
   }
-  return { ...base, stop: candidateStop, trailingActive: true };
+  return { ...base, stop: candidateStop, stopTimeframe: '15m', trailingActive: true };
 }
 
 function buildBuyCandidate(
@@ -394,7 +413,6 @@ function buildBuyCandidate(
   broad: TechnicalStudy,
   setup: Extract<SignalSetup, 'Trend Pullback' | 'Early Recovery' | 'Breakout' | 'Range Bounce'>,
   triggerLevel: number,
-  invalidationLevel: number,
   locationPoints: number,
   structurePoints: number,
   actionDetail: string,
@@ -407,26 +425,21 @@ function buildBuyCandidate(
   const { last } = pair;
   const extension = (last.close - triggerLevel) / atr;
   if (extension < -0.1 || extension > signalConfig.maximumEntryExtensionAtr) return null;
-  const structuralLow = structuralLowForBuy(study, invalidationLevel, last.close);
-  if (!structuralLow) return null;
-  const stop = structuralLow.low - atr * signalConfig.stopAtrBuffer;
-  if (triggerStudy !== study && last.low <= stop) return null;
+
   const targetZone = targetAbove(last.close, targetStudies);
   const target = targetZone?.low ?? null;
-  const rewardRisk = target === null ? null : netRewardRisk(last.close, stop, target);
+
   const checks = scoreChecks(triggerStudy, hourly, broad, 'buy', structurePoints, locationPoints, actionDetail, study.interval);
   const quality = checks.reduce((sum, check) => sum + check.points, 0);
-  const riskValid = stop > 0 && stop < last.close;
+
   const entryZone = {
     low: triggerLevel,
     high: triggerLevel + atr * signalConfig.maximumEntryExtensionAtr,
   };
   return {
-    side: 'buy', setup, timeframe: study.interval, entry: last.close, entryZone, stop, target, rewardRisk,
-    quality, checks, triggerLevel, triggerTimeframe: triggerStudy.interval, confirmedAt: last.closeTime, riskValid,
-    explanation: riskValid
-      ? `${setup} on the ${intervalNames[study.interval]} chart${triggerStudy !== study ? ' with a completed 5-minute trigger' : ' confirmed'}. Stop is below the ${structuralLow.swept ? 'liquidity-sweep wick' : 'confirmed structural swing low'} with a 0.30 ATR(14) buffer. The score is setup quality, not a probability.`
-      : `${setup} triggered, but no valid confirmed structural stop below entry is available.`,
+    side: 'buy', setup, timeframe: study.interval, entry: last.close, entryZone, stop: null, target, rewardRisk: null,
+    quality, checks, triggerLevel, triggerTimeframe: triggerStudy.interval, confirmedAt: last.closeTime, setupClosedAt: study.closedAt ?? last.closeTime, riskValid: true,
+    explanation: `${setup} on the ${intervalNames[study.interval]} chart. Waiting for 15-minute confirmation and a valid sweep-based stop.`,
   };
 }
 
@@ -455,7 +468,7 @@ function buyCandidates(study: TechnicalStudy, hourly: TechnicalStudy, broad: Tec
     if (pullback) {
       const support = pullback.invalidation > 0 ? pullback.invalidation : lows.filter((zone) => zone.high < last.close).sort((a, b) => b.high - a.high)[0]?.low;
       if (support !== undefined) {
-        const candidate = buildBuyCandidate(study, hourly, broad, 'Trend Pullback', pullback.level, support, pullback.location, bullishStructure ? 25 : 20,
+        const candidate = buildBuyCandidate(study, hourly, broad, 'Trend Pullback', pullback.level, pullback.location, bullishStructure ? 25 : 20,
           `A completed bullish rejection or reclaim held above ${pullback.label}.`, targetStudies);
         if (candidate) output.push(candidate);
       }
@@ -470,7 +483,7 @@ function buyCandidates(study: TechnicalStudy, hourly: TechnicalStudy, broad: Tec
   const supportHeld = support !== undefined && study.candles.slice(-4).some((candle) => candle.low <= support.high + tolerance) && last.close > support.high;
   if (support && higherLow && supportHeld && (reclaimEma || structureBreak) && bullishAction) {
     const trigger = reclaimEma && study.ema20 !== null ? study.ema20 : latestHigh!.price;
-    const candidate = buildBuyCandidate(study, hourly, broad, 'Early Recovery', trigger, support.low,
+    const candidate = buildBuyCandidate(study, hourly, broad, 'Early Recovery', trigger,
       support.touches >= 2 ? 20 : 17, 20,
       `Support held, a higher low is confirmed, and price ${reclaimEma ? 'reclaimed EMA20' : 'broke the prior swing high'}.`, targetStudies);
     if (candidate) output.push(candidate);
@@ -485,7 +498,7 @@ function buyCandidates(study: TechnicalStudy, hourly: TechnicalStudy, broad: Tec
   if (breakoutZone && bullishAction && (breakoutVolume || strongBreakoutCandle)
     && last.close - breakoutZone.high <= signalConfig.maximumEntryExtensionAtr * atr) {
     const confirmedSupport = lows.filter((zone) => zone.high < last.close && study.candles.length - zone.lastIndex <= 100).sort((a, b) => b.high - a.high)[0];
-    const candidate = confirmedSupport ? buildBuyCandidate(study, hourly, broad, 'Breakout', breakoutZone.high, confirmedSupport.low,
+    const candidate = confirmedSupport ? buildBuyCandidate(study, hourly, broad, 'Breakout', breakoutZone.high,
       18, bullishStructure ? 25 : higherLow ? 20 : 12,
       `A completed candle closed above confirmed resistance with ${breakoutVolume ? 'relative-volume confirmation' : 'strong price action'}.`, targetStudies) : null;
     if (candidate) output.push(candidate);
@@ -495,60 +508,12 @@ function buyCandidates(study: TechnicalStudy, hourly: TechnicalStudy, broad: Tec
     && last.close >= zone.high && last.low <= zone.high + tolerance)
     .sort((a, b) => Math.abs(last.close - a.high) - Math.abs(last.close - b.high))[0];
   if (rangeSupport && bullishAction && improvingMomentum) {
-    const candidate = buildBuyCandidate(study, hourly, broad, 'Range Bounce', rangeSupport.high, rangeSupport.low,
+    const candidate = buildBuyCandidate(study, hourly, broad, 'Range Bounce', rangeSupport.high,
       20, bullishStructure ? 25 : higherLow ? 20 : 12,
       'Repeated range support held with a bullish rejection and improving momentum.', targetStudies);
     if (candidate) output.push(candidate);
   }
   return output;
-}
-
-/** A 5m candle may time a genuine primary setup, never create one by itself. */
-function earlyBuyCandidates(parent: TechnicalStudy, five: TechnicalStudy, hourly: TechnicalStudy, broad: TechnicalStudy, targetStudies: TechnicalStudy[]): SetupCandidate[] {
-  const pair = latestPair(five);
-  const atr = parent.atr;
-  if (!pair || !atr || atr <= 0 || !five.atr || parent.close === null || parent.closedAt === null
-    || pair.last.closeTime <= parent.closedAt || !bullishRejection(pair.last, pair.previous)) return [];
-  const { last, previous } = pair;
-  const tolerance = atr * 0.2;
-  const lows = swingZones(parent, 'low').filter((zone) => parent.candles.length - zone.lastIndex <= 100);
-  const highs = swingZones(parent, 'high').filter((zone) => parent.candles.length - zone.lastIndex <= 100);
-  const higherLow = hasHigherLow(parent);
-  const bullishStructure = parent.structure === 'bullish';
-  const support = lows.filter((zone) => zone.high <= parent.close! + tolerance
-    && parent.close! >= zone.low && recentlyTouched(parent, zone.high, tolerance, 4))
-    .sort((a, b) => b.high - a.high)[0];
-  const result: SetupCandidate[] = [];
-  const add = (setup: Extract<SignalSetup, 'Early Recovery' | 'Trend Pullback' | 'Range Bounce' | 'Breakout'>, level: number, low: number, location: number, structure: number, detail: string) => {
-    const candidate = buildBuyCandidate(parent, hourly, broad, setup, level, low, location, structure, detail, targetStudies, five);
-    if (candidate) result.push(candidate);
-  };
-  // Parent already established support/structure. A fresh 5m reclaim can enter
-  // before the next primary candle closes; its stop still uses parent ATR/low.
-  if (support && (higherLow || bullishStructure || support.touches >= 2)) {
-    const references = [{ level: support.high, label: 'confirmed support' }];
-    if ((higherLow || bullishStructure) && parent.ema20 !== null
-      && Math.abs(parent.ema20 - support.high) <= atr * 1.5)
-      references.push({ level: parent.ema20, label: 'EMA20' });
-    const reclaim = references.filter(({ level }) => previous.close <= level && last.close > level && last.low <= level + tolerance
-      && last.low >= support.low - atr * signalConfig.stopAtrBuffer)
-      .sort((a, b) => b.level - a.level)[0];
-    if (reclaim) add(higherLow ? 'Early Recovery' : bullishStructure ? 'Trend Pullback' : 'Range Bounce',
-      reclaim.level, support.low, support.touches >= 2 ? 20 : 18, bullishStructure ? 25 : higherLow ? 20 : 12,
-      `Established ${intervalNames[parent.interval]} support held; a later 5-minute candle reclaimed ${reclaim.label}.`);
-  }
-  // A higher-timeframe swing resistance, not a 5m-only micro-breakout.
-  const breakout = highs.filter((zone) => parent.close! <= zone.high && zone.high - parent.close! <= atr
-    && previous.close <= zone.high && last.close > zone.high).sort((a, b) => a.high - b.high)[0];
-  const range = last.high - last.low;
-  const strong = last.close - last.open >= five.atr * 0.5 && range > 0 && (last.close - last.low) / range >= 0.75;
-  const volume = five.volumeAvailable && five.relativeVolume !== null && five.relativeVolume >= signalConfig.breakoutRelativeVolume;
-  const structuralSupport = lows.filter((zone) => zone.high < last.close).sort((a, b) => b.high - a.high)[0];
-  if (breakout && structuralSupport && (strong || volume) && (higherLow || bullishStructure || parent.structure !== 'bearish')) {
-    add('Breakout', breakout.high, structuralSupport.low, 18, bullishStructure ? 25 : higherLow ? 20 : 12,
-      `A completed 5-minute candle broke established ${intervalNames[parent.interval]} resistance with ${volume ? 'relative volume' : 'strong price action'}.`);
-  }
-  return result;
 }
 
 function sellCandidates(study: TechnicalStudy, hourly: TechnicalStudy, broad: TechnicalStudy, targetStudies: TechnicalStudy[]): SetupCandidate[] {
@@ -558,7 +523,9 @@ function sellCandidates(study: TechnicalStudy, hourly: TechnicalStudy, broad: Te
   const { previous, last } = pair;
   const lows = swingZones(study, 'low').filter((zone) => study.candles.length - zone.lastIndex <= 100);
   const highs = swingZones(study, 'high').filter((zone) => study.candles.length - zone.lastIndex <= 100);
-  if (!bearishRejection(last, previous)) return [];
+  const bearishAction = bearishRejection(last, previous);
+  const firstBreak = study.candles.at(-3);
+  if (!bearishAction && !(study.interval === '15m' && firstBreak && bearishRejection(previous, firstBreak))) return [];
   const lowerHigh = hasLowerHigh(study);
   const emaBreakdown = study.close !== null && study.ema20 !== null && study.close < study.ema20
     && (study.ema50 === null || study.ema20 < study.ema50);
@@ -568,9 +535,16 @@ function sellCandidates(study: TechnicalStudy, hourly: TechnicalStudy, broad: Te
   // actual swing-support loss plus deterioration or already bearish structure.
   if (momentum === 0 && structurePoints < 20) return [];
   const buffer = atr * signalConfig.sellBreakBufferAtr;
-  const breakdown = lows.filter((zone) => previous.close >= zone.low && last.close <= zone.low - buffer)
-    .sort((a, b) => b.low - a.low)[0];
-  const failedSupport = lows.filter((zone) => previous.close < zone.low && last.high >= zone.low && last.close <= zone.low - buffer)
+  const previousOfPrevious = study.candles.at(-3);
+  const breakdown = lows.filter((zone) => {
+    if (last.close > zone.low - buffer) return false;
+    if (study.interval === '15m') {
+      return previous.close <= zone.low - buffer && previousOfPrevious !== undefined
+        && previousOfPrevious.close > zone.low - buffer;
+    }
+    return previous.close >= zone.low;
+  }).sort((a, b) => b.low - a.low)[0];
+  const failedSupport = lows.filter((zone) => bearishAction && previous.close <= zone.low - buffer && last.high >= zone.low && last.close <= zone.low - buffer)
     .sort((a, b) => b.low - a.low)[0];
   const level = breakdown ?? failedSupport;
   if (!level) return [];
@@ -579,17 +553,18 @@ function sellCandidates(study: TechnicalStudy, hourly: TechnicalStudy, broad: Te
   const reversal = !!breakdown && resistance && lowerHigh && momentum > 0 && study.ema20 !== null && last.close < study.ema20;
   const setup = reversal ? 'Resistance Reversal' : breakdown ? 'Bearish Breakdown' : 'Failed Support';
   const detail = reversal ? 'Resistance rejection followed by a lower high, declining momentum and confirmed swing-support loss.'
-    : breakdown ? 'A completed bearish candle closed at least 0.15 ATR below confirmed swing support.'
+    : breakdown ? study.interval === '15m' ? 'Two completed 15-minute candles held at least 0.15 ATR below confirmed swing support.' : 'A completed hourly candle broke confirmed swing support.'
       : 'A completed retest of broken support failed by at least 0.15 ATR.';
   const checks = scoreChecks(study, hourly, broad, 'sell', structurePoints, 20, detail);
   const quality = checks.reduce((sum, check) => sum + check.points, 0);
   const targetZone = targetBelow(last.close, targetStudies);
   return [{
     side: 'sell', setup, timeframe: study.interval, triggerTimeframe: study.interval, confirmedAt: last.closeTime,
+    setupClosedAt: breakdown && study.interval === '15m' ? previous.closeTime : last.closeTime,
     entry: last.close, entryZone: null, stop: level.high + atr * signalConfig.stopAtrBuffer,
     target: targetZone?.high ?? null, rewardRisk: null, quality, checks,
     triggerLevel: level.low, reclaimLevel: level.high + buffer, riskValid: true,
-    explanation: `${setup} confirmed on the ${intervalNames[study.interval]} chart: support at ${priceText(level.low)} lost. For spot, SELL means review exiting an existing holding, not a short entry.`,
+    explanation: `${setup} confirmed on the ${intervalNames[study.interval]} chart: ${study.interval === '15m' ? 'two closed candles below' : 'closed candle below'} support at ${priceText(level.low)}. For spot, SELL means review exiting an existing holding, not a short entry.`,
   }];
 }
 
@@ -600,24 +575,87 @@ function currentSell(candidate: SetupCandidate, studies: TechnicalStudy[], liveP
     && candle.close >= (candidate.reclaimLevel ?? candidate.triggerLevel)));
 }
 
-function currentBuy(candidate: SetupCandidate, evidence: TechnicalStudy[], targetStudies: TechnicalStudy[], livePrice: number): SetupCandidate {
-  const entryZone = candidate.entryZone;
-  const stop = candidate.stop;
-  // A live fill is not assumed; display the quote at evaluation, not the old
-  // candle close. A later push outside the entry zone or loss of trigger waits.
-  const valid = candidate.riskValid && entryZone !== null && stop !== null
-    && livePrice >= candidate.triggerLevel && livePrice <= entryZone.high && livePrice > stop
-    && !evidence.some((study) => study.candles.some((candle) => candle.closeTime > candidate.confirmedAt
-      && candle.close < candidate.triggerLevel));
-  if (!valid) return { ...candidate, riskValid: false, explanation: 'The completed setup is no longer actionable at the live quote: price left the entry zone, lost the trigger, or invalidated the structural stop. Wait for a fresh setup.' };
+/** Reconstruct the preceding candle without using future indicators or pivots. */
+function previousStudy(study: TechnicalStudy): TechnicalStudy | null {
+  const candles = study.candles.slice(0, -1);
+  const at = candles.at(-1)?.closeTime;
+  if (at === undefined || candles.length < 220) return null;
+  return studyMarket(candles, study.interval, at, { volumeAvailable: study.volumeAvailable, sessionBars: true });
+}
+
+/** These are price-action confirmations, not unanimous indicator gates. */
+function currentBuy(candidate: SetupCandidate, primary: TechnicalStudy, evidence: TechnicalStudy[], targetStudies: TechnicalStudy[], livePrice: number, reentry?: ReentryContext): SetupCandidate {
+  const pair = latestPair(primary);
+  const atr = primary.atr;
+  const wait = (explanation: string): SetupCandidate => ({ ...candidate, riskValid: false, stop: null, rewardRisk: null, explanation });
+  if (!pair || !atr || atr <= 0) return wait('Fresh 15-minute history is required for execution and stop placement.');
+  const { last, previous } = pair;
+  const level = candidate.triggerLevel;
+  // Both routes use closed 15m candles. A strong primary score on its own
+  // cannot accelerate an old/weak execution candle or bypass re-entry rules.
+  if (last.closeTime < candidate.confirmedAt || last.closeTime - (candidate.setupClosedAt ?? candidate.confirmedAt) > 2 * intervalMs['15m']
+    || last.openTime - previous.openTime !== intervalMs['15m']) {
+    return wait('WATCH · The primary setup is stale or 15-minute confirmation candles are incomplete.');
+  }
+  const supportive = momentumPoints(primary, 'buy') > 0 || primary.structure === 'bullish' || hasHigherLow(primary);
+  const aboveEma = primary.ema20 !== null && last.close > primary.ema20;
+  const heldTwice = previous.close >= level && last.close >= level && last.close >= previous.close - atr * 0.1;
+  const higherTimeframes = targetStudies.filter((study) => study.interval === '1h' || study.interval === '4h');
+  const opposingContext = higherTimeframes.length === 2 && higherTimeframes.every((study) => study.score <= -20);
+  const afterExit = reentry ? primary.candles.filter((candle) => candle.closeTime > reentry.lastExitAt) : [];
+  const maxEntry = Math.min(candidate.entryZone?.high ?? Infinity, level + atr * signalConfig.maximumEntryExtensionAtr);
+  const range = last.high - last.low;
+  const decisiveReclaim = previous.close < level && last.close > previous.close
+    && last.close - last.open >= atr * signalConfig.fastBuyBodyAtr
+    && range > 0 && (last.close - last.low) / range >= signalConfig.fastBuyCloseLocation
+    && last.close >= level + atr * signalConfig.fastBuyTriggerBufferAtr;
+  const fastConfirmed = candidate.quality >= signalConfig.strongBuyQuality
+    && decisiveReclaim && !opposingContext
+    && (supportive || volumePoints(primary, 'buy') > 0)
+    && last.close <= maxEntry
+    && livePrice >= level + atr * signalConfig.fastBuyTriggerBufferAtr
+    && livePrice >= last.close - atr * signalConfig.fastBuyMaxQuoteRetraceAtr
+    && (!reentry || afterExit.length >= signalConfig.fastBuyPostExitBars);
+  const confirmationBars: 1 | 2 | null = heldTwice && (supportive || aboveEma) ? 2 : fastConfirmed ? 1 : null;
+  if (confirmationBars === null) {
+    return wait('WATCH · Wait for a second 15-minute close holding the trigger unless a high-quality, decisive 15-minute reclaim qualifies for early confirmation.');
+  }
+  if (livePrice < level || livePrice > maxEntry
+    || evidence.some((study) => study.candles.some((candle) => candle.closeTime > candidate.confirmedAt && candle.close < level))) {
+    return wait('The live quote has left the valid entry zone or the recovery was invalidated; wait for a fresh setup.');
+  }
+  // No fallback to 1h, 5m, old swing, preset percentage or invented sweep.
+  const sweep = structuralLowForBuy(primary, livePrice);
+  if (!sweep) return wait('No recent intact 15-minute liquidity-sweep wick is confirmed. Wait; no stop is invented.');
+  const stop = sweep.low - atr * signalConfig.stopAtrBuffer;
+  const distancePercent = (livePrice - stop) / livePrice * 100;
+  if (stop <= 0 || stop >= livePrice || distancePercent > signalConfig.maximumStopDistancePercent) {
+    return wait(`15-minute sweep stop is too far (${distancePercent.toFixed(2)}% price distance; maximum ${signalConfig.maximumStopDistancePercent}%). Wait for a closer valid setup; the stop is not artificially tightened.`);
+  }
+  if (reentry) {
+    const reclaimed = reentry.lastExitLevel !== undefined
+      && afterExit.slice(-2).length === 2
+      && afterExit.slice(-2).every((candle) => candle.close > reentry.lastExitLevel! + atr * 0.15);
+    const freshSweep = sweep.closedAt > reentry.lastExitAt;
+    if (afterExit.length < signalConfig.reentryConfirmationBars
+      || (candidate.setupClosedAt ?? candidate.confirmedAt) <= reentry.lastExitAt
+      || (!reclaimed && !freshSweep)) {
+      return wait('Re-entry paused after the last exit. Require two new closed 15-minute candles, a new primary setup, and reclaim of the exit level or a fresh intact 15-minute sweep.');
+    }
+  }
   const target = targetAbove(livePrice, targetStudies)?.low ?? null;
-  return { ...candidate, entry: livePrice, target, rewardRisk: target === null ? null : netRewardRisk(livePrice, stop, target) };
+  return { ...candidate, entry: livePrice, entryZone: { low: level, high: maxEntry }, stop, target,
+    rewardRisk: target === null ? null : netRewardRisk(livePrice, stop, target),
+    triggerTimeframe: '15m', confirmationBars, confirmedAt: last.closeTime, stopSweepAt: sweep.closedAt,
+    explanation: `${candidate.setup} on the ${intervalNames[candidate.timeframe]} chart confirmed by ${confirmationBars === 1 ? 'one decisive completed 15-minute reclaim (early confirmation)' : 'two completed 15-minute closes (standard confirmation)'}. Stop: recent intact 15m liquidity-sweep wick minus 0.30 × 15m ATR(14); price distance ${distancePercent.toFixed(2)}%. Setup score is not a win probability.` };
 }
 
 function planFromCandidate(candidate: SetupCandidate): TradePlan {
   const status: SignalStatus = candidate.side === 'sell'
     ? candidate.quality >= signalConfig.sellQuality ? 'sell' : 'watch'
-    : !candidate.riskValid || candidate.quality < 50
+    : !candidate.riskValid
+      ? 'watch'
+      : candidate.quality < signalConfig.watchQuality
       ? 'wait'
       : candidate.quality >= signalConfig.strongBuyQuality ? 'strong-buy'
         : candidate.quality >= signalConfig.buyQuality ? 'buy'
@@ -634,14 +672,15 @@ function planFromCandidate(candidate: SetupCandidate): TradePlan {
   return { entry: candidate.entry, entryZone: candidate.entryZone, stop: candidate.stop, target: candidate.target,
     rewardRisk: candidate.rewardRisk, status, side: candidate.side, setup: candidate.setup, timeframe: candidate.timeframe,
     quality: candidate.quality, title, explanation: riskNote, checks: candidate.checks, tracked: false,
-    triggerTimeframe: candidate.triggerTimeframe, signalClosedAt: candidate.confirmedAt, referenceLevel: candidate.triggerLevel };
+    triggerTimeframe: candidate.triggerTimeframe, confirmationBars: candidate.confirmationBars, signalClosedAt: candidate.confirmedAt, setupClosedAt: candidate.setupClosedAt,
+    ...(candidate.stopSweepAt !== undefined ? { stopTimeframe: '15m' as const, stopSweepAt: candidate.stopSweepAt } : {}), referenceLevel: candidate.triggerLevel };
 }
 
 function emptyPlan(status: SignalStatus, title: string, explanation: string, tracked = false, trade?: TrackedTrade): TradePlan {
   return {
     entry: trade?.entry ?? null, entryZone: null, stop: trade?.stop ?? null, target: trade?.target ?? null,
     rewardRisk: null, status, side: status === 'sell' ? 'sell' : 'none',
-    setup: trade?.setup ?? null, timeframe: trade?.timeframe ?? null, quality: null,
+    setup: trade?.setup ?? null, timeframe: trade?.timeframe ?? null, stopTimeframe: trade?.stopTimeframe, quality: null,
     title, explanation, checks: [], tracked,
   };
 }
@@ -651,6 +690,7 @@ export function buildTradePlan(
   livePrice: number | null,
   dataCurrent: boolean,
   trackedTrade?: TrackedTrade | null,
+  reentry?: ReentryContext,
 ): TradePlan {
   const unavailable = emptyPlan('unavailable', 'WAIT · current market data needed', 'A current quote is required. Signals use completed candles; tracked protective levels use the live quote.');
   if (!dataCurrent || livePrice === null || !Number.isFinite(livePrice) || livePrice <= 0) return unavailable;
@@ -662,23 +702,23 @@ export function buildTradePlan(
     }
   }
 
+  const primary = studies['15m'];
   const hourly = studies['1h'];
   const broad = studies['4h'];
-  if (!hourly || !broad || !hourly.fresh || !hourly.sufficient || !broad.fresh || !broad.sufficient) {
+  if (!primary || !primary.fresh || !primary.sufficient || !hourly || !broad || !hourly.fresh || !hourly.sufficient || !broad.fresh || !broad.sufficient) {
     return trackedTrade
       ? emptyPlan('hold', 'HOLD · tracked trade active', `The live quote remains above the active structural stop at ${priceText(trackedTrade.stop)}. Higher-timeframe chart context is stale or incomplete.`, true, trackedTrade)
-      : emptyPlan('unavailable', 'WAIT · higher-timeframe data needed', 'Fresh 1-hour and 4-hour history is required for broader context. The missing context is disclosed; no setup is inferred.');
+      : emptyPlan('unavailable', 'WAIT · higher-timeframe data needed', 'Fresh 15-minute, 1-hour and 4-hour history is required. The missing context is disclosed; no setup is inferred.');
   }
 
   const availableEntries = entryTimeframes.map((timeframe) => studies[timeframe])
     .filter((study): study is TechnicalStudy => !!study && study.fresh && study.sufficient);
   const missingEntryData = entryTimeframes.filter((timeframe) => !studies[timeframe]?.fresh || !studies[timeframe]?.sufficient);
   const targetStudies = [...availableEntries, broad];
-  const five = studies['5m'];
-  const fast = five?.fresh && five.sufficient ? five : undefined;
   const sellSetups = availableEntries.flatMap((study) => sellCandidates(study, hourly, broad, targetStudies))
     .filter((candidate) => currentSell(candidate, availableEntries, livePrice)
-      && (!trackedTrade || candidate.confirmedAt > trackedTrade.openedAt));
+      && (candidate.timeframe !== '1h' || (primary.close !== null && primary.close < candidate.triggerLevel))
+      && (!trackedTrade || ((candidate.setupClosedAt ?? candidate.confirmedAt) > trackedTrade.openedAt)));
   const rank = (a: SetupCandidate, b: SetupCandidate) => b.quality - a.quality
     || b.confirmedAt - a.confirmedAt || intervalMs[b.timeframe] - intervalMs[a.timeframe];
   const sell = sellSetups.sort(rank)[0];
@@ -686,23 +726,24 @@ export function buildTradePlan(
   if (trackedTrade) {
     if (sell) {
       const sellPlan = planFromCandidate(sell);
-      return { ...sellPlan, tracked: true, stop: trackedTrade.stop, explanation: `${sellPlan.explanation} A locally tracked trade is active; review closing it.` };
+      return { ...sellPlan, tracked: true, stop: trackedTrade.stop, stopTimeframe: trackedTrade.stopTimeframe, explanation: `${sellPlan.explanation} A locally tracked trade is active; review closing it.` };
     }
-    return emptyPlan('hold', 'HOLD · tracked trade active', `Live price is above the active structural stop at ${priceText(trackedTrade.stop)}. No qualified new 15-minute or 1-hour exit; brief 5-minute pullbacks do not close a position.`, true, trackedTrade);
+    return emptyPlan('hold', 'HOLD · tracked trade active', `Live price is above the active structural stop at ${priceText(trackedTrade.stop)}. No qualified confirmed structural exit; a brief pullback does not close a position. A live stop remains active.`, true, trackedTrade);
   }
 
-  const buySetups = availableEntries.flatMap((study) => [
-    ...buyCandidates(study, hourly, broad, targetStudies),
-    ...(fast ? earlyBuyCandidates(study, fast, hourly, broad, targetStudies) : []),
-  ]).map((candidate) => currentBuy(candidate, availableEntries, targetStudies, livePrice));
+  // Current 15m or hourly pattern, plus the preceding 15m pattern so a
+  // breakout/recovery isn't forgotten while waiting for its second close.
+  const prior = previousStudy(primary);
+  const buySetups = [
+    ...availableEntries.flatMap((study) => buyCandidates(study, hourly, broad, targetStudies)),
+    ...(prior ? buyCandidates(prior, hourly, broad, targetStudies) : []),
+  ].map((candidate) => currentBuy(candidate, primary, availableEntries, targetStudies, livePrice, reentry));
   const buy = buySetups.filter((candidate) => candidate.riskValid && candidate.quality >= signalConfig.buyQuality).sort(rank)[0];
   if (buy && sell) {
-    // Both sides are evaluated. A later stronger setup wins; simultaneous or
-    // conflicting evidence without a clear winner stays WATCH, not forced SELL.
-    if (buy.confirmedAt >= sell.confirmedAt && buy.quality > sell.quality) return planFromCandidate(buy);
-    if (sell.confirmedAt >= buy.confirmedAt && sell.quality > buy.quality) return planFromCandidate(sell);
+    // Genuine unresolved bearish evidence vetoes a flat entry; an invalidated
+    // stale SELL was already removed by currentSell. Protective exits are separate.
     return { ...planFromCandidate(buy), status: 'watch', side: 'none', title: 'WATCH · conflicting setups',
-      explanation: 'Qualified bullish and bearish primary setups conflict without a clear newer, stronger confirmation. Wait for resolution.' };
+      explanation: 'Qualified bullish and bearish support signals conflict. Wait for the bearish structure to be reclaimed before entering.' };
   }
   if (buy) return planFromCandidate(buy);
   if (sell) return planFromCandidate(sell);
@@ -714,7 +755,7 @@ export function buildTradePlan(
   const notReady = missingEntryData.length
     ? ` ${missingEntryData.map((timeframe) => intervalNames[timeframe]).join(', ')} entry data is unavailable, so those timeframes were skipped.`
     : '';
-  return emptyPlan('wait', 'WAIT · no confirmed setup', `No confirmed 15-minute or 1-hour setup is active. A 5-minute trigger needs established primary structure; RSI extremes or weak volume alone do not create a signal.${notReady}`);
+  return emptyPlan('wait', 'WAIT · no confirmed setup', `No confirmed 15-minute or 1-hour setup is active. 5-minute data is monitoring only; entries require a decisive high-quality 15-minute reclaim or two closed 15-minute candles, plus a recent 15-minute sweep.${notReady}`);
 }
 
 export function priceText(value: number | null | undefined, currency = true): string {

@@ -29,10 +29,11 @@ describe('signal summary', () => {
     expect(open).toHaveBeenCalledOnce();
   });
 
-  it('distinguishes a primary setup from its 5m trigger and displays the trigger level', () => {
-    render(<SignalSummary plan={{ ...plan, status: 'buy', triggerTimeframe: '5m', referenceLevel: 99.5 }} closedAt={Date.UTC(2026, 11, 29, 6) - 1} newsLabel="Official feed checked" onFundamentals={() => {}} />);
-    expect(screen.getByText('TREND PULLBACK · 15M SETUP · 5M TRIGGER')).toBeInTheDocument();
-    expect(screen.getByText(/Level \$99.50.*Last 5M candle closed/)).toBeInTheDocument();
+  it('distinguishes an hourly setup from 15m confirmation and sweep stop', () => {
+    render(<SignalSummary plan={{ ...plan, status: 'buy', timeframe: '1h', triggerTimeframe: '15m', confirmationBars: 1, stopTimeframe: '15m', referenceLevel: 99.5 }} closedAt={Date.UTC(2026, 11, 29, 6) - 1} newsLabel="Official feed checked" onFundamentals={() => {}} />);
+    expect(screen.getByText('TREND PULLBACK · 1H SETUP · 15M TRIGGER')).toBeInTheDocument();
+    expect(screen.getByText(/Level \$99.50.*Last 15M candle closed/)).toBeInTheDocument();
+    expect(screen.getByText(/Early · 1 closed 15m candle/)).toBeInTheDocument();
   });
 
   it('labels a live stop exit rather than pretending a closed candle caused it', () => {

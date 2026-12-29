@@ -62,50 +62,68 @@ directional volume vote. Overall direction weights 4h 40%, 1h 35%, and 15m 25%.
 At +20 it is bullish; at -20 it is bearish. This direction score is separate from
 setup quality and is not a statistical probability or a validated trading edge.
 
-The signal engine uses 4h market direction and 1h structure as context.
-Primary setups come from completed 15m and 1h candles. A completed 5m candle
-can time an entry only after a primary chart establishes support/structure
-or confirmed resistance. A 5m-only BUY or SELL is not permitted. BUY candidates can come from a trend
-pullback, early recovery, resistance breakout or repeated range-support bounce.
+The signal engine uses 4h market direction and 1h market structure as context.
+Primary setup patterns are evaluated on completed 15m/1h candles, not on 5m.
+5m remains a chart/monitoring view only. BUY candidates can come from trend
+pullbacks, early recoveries, resistance breakouts or repeated support bounces.
+Every actionable BUY requires closed 15m price-action confirmation:
+- Standard: two consecutive completed 15m closes holding the actual setup
+  trigger, with little or no deterioration in the second close, at least one
+  constructive 15m momentum/structure/EMA20 condition, and quality ≥75.
+- Early: quality ≥85, previous close below the trigger, and a decisive 15m
+  bullish reclaim. The candle body must be ≥0.35 × 15m ATR, close in the top
+  30% of its range and at least 0.10 ATR above the trigger. It needs either
+  supportive local momentum, bullish swing structure/higher low or supportive
+  volume; 1h and 4h must not both be bearish. The quote must still hold the
+  0.10 ATR buffer and not retrace more than 0.25 ATR from the closed candle.
+  The candle and quote cannot exceed the entry zone. No volume threshold is
+  universally required. Early confirmation is disabled for the first two
+  post-exit 15m closes; all re-entry checks still apply on both paths.
+
+The preceding 15m pattern is recalculated from the preceding closed history,
+so a setup can be confirmed by the next candle without relying on future data.
+A primary pattern is not actionable more than 30 minutes after its setup close.
+The new numerical parameters are initial hypotheses for testing, not calibrated
+profitability thresholds.
+
 Each candidate gets a 0–100 setup-quality score: structure 25, entry location
 20, price action 20, momentum 15, higher-timeframe context 10, and volume 10.
-Scores 80–100 are STRONG BUY, 65–79 BUY, 50–64 WATCH, and below 50 WAIT. A
-strategy-specific completed-candle trigger and valid risk structure are always
-required. Volume and higher-timeframe agreement improve quality but do not
-universally block valid pullback or recovery setups. The current quote must
-still be above the trigger, within 0.75 primary ATR above it, and above the
-structural stop; an extended move or lost trigger waits for a fresh setup.
+Scores 85–100 are STRONG BUY, 75–84 BUY, 50–74 WATCH, and below 50 WAIT
+(subject to mandatory price-action, stop and freshness validation). Context,
+momentum and volume add quality; indicators need not agree unanimously.
+The current quote must remain above the trigger and within the tighter of
+0.75 setup ATR and 0.75 15m ATR above it. A lost or extended trigger waits.
+When qualified BUY and SELL setups conflict, WATCH replaces a forced entry.
 
-SELL requires a qualified 15m or 1h closed-candle support breakdown or failed
-retest (at least 0.15 ATR below a confirmed swing support), bearish candle
-action, bearish structural or momentum evidence, and quality ≥65/100.
-Resistance rejection alone is not an exit. A newer primary reclaim or a live
-quote back across the broken support invalidates/suppresses the stale SELL.
-Both sides are evaluated when flat; conflicting setups without a clear
-newer, stronger confirmation remain WATCH. A tracked trade only considers
-new technical exit evidence after its opening time, while protective stop
-exits use the live quote regardless of candle timeframe.
+A 15m SELL requires two consecutive closes at least 0.15 15m ATR below
+confirmed support, following a recent breakdown or failed retest, qualified
+bearish action and structural/momentum evidence, and quality ≥65/100. An hourly
+breakdown/reversal must still be below its level on the latest 15m close.
+Resistance rejection alone or a single weak 15m close is not enough.
+Newer reclaimed support suppresses stale SELL. The virtual position only exits
+on new structural evidence after opening, or when the protective stop is hit.
+A protective live stop does **not** wait for two candles.
 
-Initial BUY stops use the primary setup timeframe's latest ATR(14) and confirmed
-structure: below a confirmed liquidity-sweep wick and support reclaim when one
-is present, otherwise below the relevant confirmed swing low, with a 0.30 ATR
-buffer. The position calculator derives quantity from capital at risk and adds a
-0.30% round-trip fee/slippage estimate; it does not use a fixed percentage price
-stop. After price reaches 1R and a higher low is confirmed on the signal
-timeframe, a structural trailing stop can rise below that low by the same ATR
-buffer. A stop never moves down. BUY and structural SELL triggers use closed
-candles; stop exits compare the active stop with the live quote. Structural
-resistance is displayed only as a reference. There are no fixed take-profit
-levels, and SELL means review exiting or reducing a spot holding, not opening a
-short. The app does not place orders.
+For every new BUY, the initial stop is exclusively:
+**recent intact 15m liquidity-sweep wick − 0.30 × 15m ATR(14)**. A sweep is a
+completed candle that dips below an already confirmed swing low then closes
+back above it. Scan the last 12 completed 15m candles (3 hours); the prior swing
+must have been confirmed before the sweep and the sweep wick must not have
+been undercut subsequently. There is no 1h/5m, ordinary swing-low or fixed
+percentage fallback. If no sweep exists or the stop is more than 1.5% below the
+current entry quote, the result is WATCH; the stop is not moved artificially.
+The 1.5% cap is a configurable price-distance parameter, not account risk or a
+validated optimum. Position sizing still defaults to 0.5% capital risk and
+adds the estimated 0.30% round-trip fee/slippage. After observed 1R a confirmed
+new higher low can raise the trailing stop using 15m ATR only. Stops never move
+down. Existing open positions preserve their recorded stops; new rules apply
+to new buys and any subsequent qualifying 15m trailing adjustments.
+No fixed take-profit exits are introduced; resistance is a reference.
 
-Fresh 1h and 4h context and at least 220 completed candles on a candidate entry
-timeframe are required. A stale or incomplete setup timeframe is skipped; stale
-1h/4h context or a stale live quote pauses setup guidance. Recent candle gaps
-also mark a timeframe stale. VWAP uses completed candles in the current UTC
-session and is absent until that session has completed candles. Funding, news and
-other optional context do not gate technical signals. A covered scheduled event
-within 90 minutes prompts reassessment of new entries.
+Fresh 15m, 1h and 4h studies with at least 220 completed candles are required.
+A stale quote or stale essential history pauses setup guidance; the live stop
+can still be checked if a current quote exists. The chart's existing official
+calendar override remains separate from the background worker.
 
 ## Chart levels
 
@@ -180,7 +198,7 @@ A message already being sent may still arrive. The old `TECHNICAL_ALERT_SYMBOLS`
 environment variable does not enable assets. The page can close; the scheduled
 worker keeps signal fingerprints, active alert-side trades, trailing stops and
 pending messages in Redis. A fingerprint contains the signal timeframe, side,
-setup and actual trigger candle close (including a qualified 5m trigger), so repeated cron runs do not resend the same
+setup and actual 15m confirmation candle close, so repeated cron runs do not resend the same
 candle's signal. The worker enforces the virtual spot position lifecycle for
 each enabled asset independently:
 
@@ -190,8 +208,11 @@ each enabled asset independently:
   structural-stop/trailing-stop logic manage the active position.
 - Exit: exactly one SELL or STOP LOSS EXIT transition closes the position.
   Another exit is impossible until a fresh BUY opens a new position.
-- Re-entry: the BUY's completed candle must close after the prior exit
-  timestamp, even if its timeframe or strategy differs.
+- Re-entry: two completed 15m candles must close after the prior exit, and
+  the primary setup itself must also be new. Require both closes above the
+  recorded exit level plus 0.15 × 15m ATR, or a fresh intact 15m sweep after
+  exit. Early confirmation is additionally unavailable for the first two post-exit closes. The prior level and exit timestamp persist in Redis. Legacy flat
+  state without a known level requires a new sweep. No 5m re-entry.
 
 The state and queued transitions are persisted atomically under the existing
 Redis worker lock. Failed sends retry in FIFO order, so a queued BUY stays
@@ -203,7 +224,7 @@ be recalled. This lifecycle is for WhatsApp signals only; the chart has separate
 tracking and the virtual position does not confirm an actual exchange fill.
 Both use the same technical engine. The page's existing event override remains
 local to the page. New alerts show the setup timeframe, strategy, score, level
-and completed trigger candle; stop exits identify the live protective stop.
+and completed trigger candle; BUY also shows early/standard confirmation, the 15m sweep timestamp, stop source and distance, and stop exits identify the live protective stop.
 
 The worker checks every minute after running
 `node --env-file=.env.local scripts/setup-wallet-alerts.mjs`. Re-run that command
@@ -256,7 +277,7 @@ screening rules to risk money. No profitability or win rate is claimed.
 
 ## V11 signal interpretation and source limits
 
-BUY and SELL setups evaluate primary 15m/1h candles with 4h context; 5m is entry timing only for established primary setups, even when another chart timeframe is selected. Horizontal zones follow the selected chart; strategy levels use confirmed swings from the signal timeframe and relevant higher timeframes. An early two-test trendline is dashed, three or more tests are stronger evidence, and its extension is a guide. A meaningful candle-close break invalidates it. Past assessments in the journal are never rewritten.
+BUY and SELL setups evaluate primary 15m/1h candles with 4h context; 5m is monitoring only. Every BUY requires 15m confirmation and a 15m sweep stop even when another chart timeframe is selected. Horizontal zones follow the selected chart; setup levels use confirmed swings from relevant primary charts. An early two-test trendline is dashed, three or more tests are stronger evidence, and its extension is a guide. A meaningful candle-close break invalidates it. Past assessments in the journal are never rewritten.
 
 Fundamental context is independent from the technical score. Headlines are not automatically treated as positive or negative. The official publisher, publication date and last successful check are shown. A missing or stale news source is not interpreted as “no bad news.” Profiles cover BTC, ETH, SOL and ZEC. Metals use daily US Treasury XML feeds plus the selected BLS/Fed calendar. No circulating-supply counter, market-cap estimate, calibrated success percentage or exact institutional funding trail is fabricated.
 

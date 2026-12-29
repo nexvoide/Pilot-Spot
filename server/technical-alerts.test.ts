@@ -61,7 +61,11 @@ const now = Date.UTC(2026, 11, 29, 6, 0);
 const buyPlan = {
   status: "strong-buy", side: "buy", entry: 100, stop: 95, target: 110,
   setup: "Trend Pullback", timeframe: "15m", quality: 90,
-  explanation: "A completed support reclaim confirmed the setup.",
+  explanation: "Two completed 15-minute closes confirmed the setup.",
+  triggerTimeframe: "15m", confirmationBars: 2, stopTimeframe: "15m", referenceLevel: 99.5,
+  get signalClosedAt() { return Date.now() - 1; },
+  get setupClosedAt() { return Date.now() - 1; },
+  get stopSweepAt() { return Date.now() - 1; },
 };
 const sellPlan = {
   status: "sell", side: "sell", setup: "Bearish Breakdown", timeframe: "15m",
@@ -181,13 +185,17 @@ describe("Technical Analysis WhatsApp alerts", () => {
     expect(sell).toContain("Reason: SL hit at $95.00");
   });
 
-  it("includes the primary setup, fast trigger candle and structural reason in actual worker messages", async () => {
-    mocks.build.mockReturnValue({ ...buyPlan, triggerTimeframe: "5m", signalClosedAt: now - 1, referenceLevel: 99.5 });
+  it("rejects 5m triggers and identifies 15m sweep stops and confirmed SELL evidence in actual messages", async () => {
+    mocks.build.mockReturnValue({ ...buyPlan, triggerTimeframe: "5m" });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    mocks.build.mockReturnValue({ ...buyPlan, timeframe: "1h" });
     expect((await runTechnicalAlerts()).sent).toBe(1);
-    expect(messages()[0]).toContain("Timeframe: 15 min setup · 5 min trigger");
+    expect(messages()[0]).toContain("Timeframe: 1 hour setup · 15 min trigger");
+    expect(messages()[0]).toContain("Confirmation: Standard · 2 closed 15m candles");
     expect(messages()[0]).toContain("Trigger Level: $99.50");
-    expect(messages()[0]).toContain("Candle Closed: 29 Dec 2026, 11:00 PKT");
-    expect(savedPair().trade.timeframe).toBe("15m");
+    expect(messages()[0]).toContain("Stop Loss: $95.00 (15 min sweep)");
+    expect(messages()[0]).toContain("Sweep Candle Closed: 29 Dec 2026, 11:00 PKT");
+    expect(savedPair().trade).toMatchObject({ timeframe: "1h", stopTimeframe: "15m" });
     advance();
     mocks.build.mockReturnValue({ ...sellPlan, quality: 78, signalClosedAt: Date.now() - 1, referenceLevel: 99.2 });
     expect((await runTechnicalAlerts()).sent).toBe(1);
@@ -195,14 +203,30 @@ describe("Technical Analysis WhatsApp alerts", () => {
     expect(messages()[1]).toContain("Strategy: Bearish Breakdown");
     expect(messages()[1]).toContain("Setup Score: 78/100");
     expect(messages()[1]).toContain("Broken Support: $99.20");
-    expect(messages()[1]).toContain("Candle Closed: 29 Dec 2026, 11:15 PKT");
-    expect(savedPair().trade).toBeNull();
-    advance();
-    // Parent candle may still be older than exit; use the new completed 5m trigger.
-    mocks.study.mockReturnValue({ closedAt: now - 1 });
-    mocks.build.mockReturnValue({ ...buyPlan, triggerTimeframe: "5m", signalClosedAt: Date.now() - 1 });
+    const exitAt = Date.now();
+    expect(savedPair()).toMatchObject({ trade: null, lastExitAt: exitAt, lastExitLevel: 99.2 });
+    advance(5);
+    mocks.build.mockReturnValue({ ...buyPlan, timeframe: "1h", triggerTimeframe: "5m", signalClosedAt: Date.now() - 1 });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    advance(10);
+    mocks.build.mockReturnValue({ ...buyPlan, timeframe: "1h", setupClosedAt: exitAt - 1 });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(mocks.build.mock.calls.at(-1)?.[4]).toEqual({ lastExitAt: exitAt, lastExitLevel: 99.2 });
+    advance(15);
+    mocks.build.mockReturnValue(buyPlan);
     expect((await runTechnicalAlerts()).sent).toBe(1);
-    expect(savedPair().trade.timeframe).toBe("15m");
+  });
+
+  it("sends one early-confirmed BUY and suppresses later BUYs while holding", async () => {
+    mocks.build.mockReturnValue({ ...buyPlan, confirmationBars: undefined });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    mocks.build.mockReturnValue({ ...buyPlan, confirmationBars: 1 });
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()[0]).toContain("Confirmation: Early · 1 decisive closed 15m candle");
+    advance();
+    mocks.build.mockReturnValue(buyPlan);
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(savedPair().trade).not.toBeNull();
   });
 
   it("rechecks the live quote after history retrieval and exits a crossed stop", async () => {
@@ -400,9 +424,10 @@ describe("Technical Analysis WhatsApp alerts", () => {
     // A BUY on a different timeframe is not a new entry if that candle
     // closed before the previous virtual position exited.
     mocks.study.mockReturnValue({ closedAt: exitAt - 1 });
-    mocks.build.mockReturnValue({ ...buyPlan, status: "buy", timeframe: "1h" });
+    mocks.build.mockReturnValue({ ...buyPlan, status: "buy", timeframe: "1h", setupClosedAt: exitAt - 1 });
     expect((await runTechnicalAlerts()).sent).toBe(0);
     advance();
+    mocks.build.mockReturnValue({ ...buyPlan, status: "buy", timeframe: "1h" });
     expect((await runTechnicalAlerts()).sent).toBe(1);
     expect(savedPair().trade.openedAt).toBeGreaterThan(exitAt);
     advance();
@@ -438,10 +463,11 @@ describe("Technical Analysis WhatsApp alerts", () => {
     mocks.build.mockReturnValue(sellPlan);
     expect((await runTechnicalAlerts()).sent).toBe(0);
     advance(1, false);
-    mocks.build.mockReturnValue(buyPlan);
+    mocks.build.mockReturnValue({ ...buyPlan, signalClosedAt: stoppedAt - 1, setupClosedAt: stoppedAt - 1 });
     expect((await runTechnicalAlerts()).sent).toBe(0);
     expect(savedPair().lastExitAt).toBe(stoppedAt);
-    advance();
+    advance(30);
+    mocks.build.mockReturnValue(buyPlan);
     mocks.ticker.mockResolvedValue({ price: "100" });
     expect((await runTechnicalAlerts()).sent).toBe(1);
     expect(messages()).toHaveLength(3);

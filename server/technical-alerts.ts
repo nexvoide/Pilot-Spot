@@ -51,11 +51,14 @@ const tradeSchema = z.object({
   setup: setupSchema,
   timeframe: intervalSchema,
   openedAt: z.number().int().positive(),
+  stopTimeframe: intervalSchema.optional(),
+  entryReference: z.number().positive().optional(),
 });
 const pairStateSchema = z.object({
   subscriptionId: z.string().optional(),
   lastSignalKey: z.string().nullable(),
   lastExitAt: z.number().int().positive().optional(),
+  lastExitLevel: z.number().positive().optional(),
   trade: tradeSchema.nullable(),
 });
 const stateSchema = z.record(z.string(), pairStateSchema);
@@ -113,10 +116,13 @@ export function formatTechnicalBuyAlert(input: {
   symbol: string;
   timeframe: TerminalInterval;
   triggerTimeframe?: TerminalInterval;
+  confirmationBars?: 1 | 2;
   signalClosedAt?: number;
   referenceLevel?: number;
   entry: number;
   stop: number;
+  stopTimeframe?: TerminalInterval;
+  stopSweepAt?: number;
   setup: string;
   score: number;
   reason: string;
@@ -130,9 +136,12 @@ export function formatTechnicalBuyAlert(input: {
     `Pair: ${pairName(input.symbol)}`,
     `Timeframe: ${intervalNames[input.timeframe]}${input.triggerTimeframe && input.triggerTimeframe !== input.timeframe ? ` setup · ${intervalNames[input.triggerTimeframe]} trigger` : ""}`,
     ...(input.signalClosedAt !== undefined ? [`Candle Closed: ${formatTime(new Date(input.signalClosedAt + 1))}`] : []),
+    ...(input.confirmationBars !== undefined ? [`Confirmation: ${input.confirmationBars === 1 ? "Early · 1 decisive closed 15m candle" : "Standard · 2 closed 15m candles"}`] : []),
     ...(input.referenceLevel !== undefined ? [`Trigger Level: ${priceText(input.referenceLevel)}`] : []),
     `Entry Price: ${priceText(input.entry)}`,
-    `Stop Loss: ${priceText(input.stop)}`,
+    `Stop Loss: ${priceText(input.stop)}${input.stopTimeframe ? ` (${intervalNames[input.stopTimeframe]} sweep)` : ""}`,
+    `Stop Distance: ${((input.entry - input.stop) / input.entry * 100).toFixed(2)}% of entry price`,
+    ...(input.stopSweepAt !== undefined ? [`Sweep Candle Closed: ${formatTime(new Date(input.stopSweepAt + 1))}`] : []),
     `Strategy: ${input.setup}`,
     `Setup Score: ${input.score}/100`,
     `Reason: ${input.reason}`,
@@ -246,6 +255,8 @@ function newBuyTrade(
     trailingActive: false,
     setup: plan.setup,
     timeframe: plan.timeframe,
+    stopTimeframe: plan.stopTimeframe,
+    entryReference: plan.referenceLevel,
     openedAt: now,
   };
 }
@@ -285,7 +296,7 @@ function closePosition(
   plan?: ReturnType<typeof buildTradePlan>,
 ): { next: PairState; event: SignalEvent } {
   return {
-    next: { lastSignalKey: key, lastExitAt: now, trade: null },
+    next: { lastSignalKey: key, lastExitAt: now, lastExitLevel: plan?.referenceLevel ?? trade.entryReference ?? trade.entry, trade: null },
     event: {
       key,
       symbol,
@@ -295,7 +306,7 @@ function closePosition(
         price,
         reason,
         detectedAt: new Date(now),
-        timeframe: plan?.timeframe ?? trade.timeframe,
+        timeframe: reason === "SL hit" ? trade.stopTimeframe ?? trade.timeframe : plan?.timeframe ?? trade.timeframe,
         ...(reason === "SL hit" ? { stop: trade.stop } : {
           setup: plan?.setup ?? undefined,
           score: plan?.quality ?? undefined,
@@ -329,6 +340,7 @@ async function inspectSymbol(
   const remembered = {
     lastSignalKey: previous?.lastSignalKey ?? null,
     lastExitAt: previous?.lastExitAt,
+    lastExitLevel: previous?.lastExitLevel,
   };
 
   if (trade) {
@@ -340,7 +352,7 @@ async function inspectSymbol(
     if (price <= trade.stop) return stopPosition(symbol, trade, price, now);
     const updatedTrade = updateTrackedTradeStop(
       trade,
-      studies[trade.timeframe],
+      studies["15m"],
       price,
       now,
     );
@@ -363,18 +375,24 @@ async function inspectSymbol(
   }
 
   const { price, studies } = await getStudies(symbol, now);
-  const plan = buildTradePlan(studies, price, true);
+  const reentry = previous?.lastExitAt !== undefined
+    ? { lastExitAt: previous.lastExitAt, lastExitLevel: previous.lastExitLevel }
+    : undefined;
+  const plan = buildTradePlan(studies, price, true, null, reentry);
   const waiting = { next: { ...remembered, trade: null } };
   // Flat: only an actionable BUY can open a virtual spot position.
   if (plan.status !== "buy" && plan.status !== "strong-buy") return waiting;
 
+  if (plan.triggerTimeframe !== "15m" || plan.stopTimeframe !== "15m" || plan.stopSweepAt === undefined
+    || (plan.confirmationBars !== 1 && plan.confirmationBars !== 2)
+    || plan.setupClosedAt === undefined || plan.signalClosedAt === undefined) return waiting;
   const key = signalKey(plan, studies);
   const closedAt = plan.signalClosedAt ?? (plan.timeframe ? studies[plan.triggerTimeframe ?? plan.timeframe]?.closedAt : null);
   if (!key || key === previous?.lastSignalKey || closedAt == null) return waiting;
 
   // After an exit, reject buy setups based on candles completed before (or
   // during) that exit. A newly closed candle may supply the next entry.
-  if (previous?.lastExitAt !== undefined && closedAt <= previous.lastExitAt)
+  if (previous?.lastExitAt !== undefined && (closedAt <= previous.lastExitAt || plan.setupClosedAt <= previous.lastExitAt))
     return waiting;
 
   const nextTrade = newBuyTrade(plan, now);
@@ -388,10 +406,13 @@ async function inspectSymbol(
         symbol,
         timeframe: nextTrade.timeframe,
         triggerTimeframe: plan.triggerTimeframe,
+        confirmationBars: plan.confirmationBars,
         signalClosedAt: closedAt,
         referenceLevel: plan.referenceLevel,
         entry: nextTrade.entry,
         stop: nextTrade.stop,
+        stopTimeframe: nextTrade.stopTimeframe,
+        stopSweepAt: plan.stopSweepAt,
         setup: nextTrade.setup,
         score: plan.quality ?? 0,
         reason: plan.explanation,
