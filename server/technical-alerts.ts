@@ -131,21 +131,24 @@ export function formatTechnicalBuyAlert(input: {
 }): string {
   return [
     input.strong
-      ? "🟢 CANDLELINE — STRONG BUY SIGNAL"
-      : "🟢 CANDLELINE — BUY SIGNAL",
-    `Pair: ${pairName(input.symbol)}`,
-    `Timeframe: ${intervalNames[input.timeframe]}${input.triggerTimeframe && input.triggerTimeframe !== input.timeframe ? ` setup · ${intervalNames[input.triggerTimeframe]} trigger` : ""}`,
-    ...(input.signalClosedAt !== undefined ? [`Candle Closed: ${formatTime(new Date(input.signalClosedAt + 1))}`] : []),
-    ...(input.confirmationBars !== undefined ? [`Confirmation: ${input.confirmationBars === 1 ? "Early · 1 decisive closed 15m candle" : "Standard · 2 closed 15m candles"}`] : []),
-    ...(input.referenceLevel !== undefined ? [`Trigger Level: ${priceText(input.referenceLevel)}`] : []),
-    `Entry Price: ${priceText(input.entry)}`,
-    `Stop Loss: ${priceText(input.stop)}${input.stopTimeframe ? ` (${intervalNames[input.stopTimeframe]} sweep)` : ""}`,
-    `Stop Distance: ${((input.entry - input.stop) / input.entry * 100).toFixed(2)}% of entry price`,
-    ...(input.stopSweepAt !== undefined ? [`Sweep Candle Closed: ${formatTime(new Date(input.stopSweepAt + 1))}`] : []),
-    `Strategy: ${input.setup}`,
-    `Setup Score: ${input.score}/100`,
-    `Reason: ${input.reason}`,
-    `Time: ${formatTime(input.detectedAt)}`,
+      ? "🟢 *CANDLELINE — STRONG BUY SIGNAL*"
+      : "🟢 *CANDLELINE — BUY SIGNAL*",
+    "",
+    `🪙 *Pair: ${pairName(input.symbol)}*`,
+    `💰 *Entry Price: ${priceText(input.entry)}*`,
+    `🛑 *Stop Loss: ${priceText(input.stop)}${input.stopTimeframe ? ` (${intervalNames[input.stopTimeframe]} sweep)` : ""}*`,
+    `📏 Stop Distance: ${((input.entry - input.stop) / input.entry * 100).toFixed(2)}% of entry price`,
+    ...(input.referenceLevel !== undefined ? [`🎯 Trigger Level: ${priceText(input.referenceLevel)}`] : []),
+    "",
+    `📊 Strategy: ${input.setup}`,
+    `⭐ Setup Score: ${input.score}/100`,
+    `⏱️ Timeframe: ${intervalNames[input.timeframe]}${input.triggerTimeframe && input.triggerTimeframe !== input.timeframe ? ` setup · ${intervalNames[input.triggerTimeframe]} trigger` : ""}`,
+    ...(input.confirmationBars !== undefined ? [`✅ Confirmation: ${input.confirmationBars === 1 ? "Early · 1 decisive closed 15m candle" : "Standard · 2 closed 15m candles"}`] : []),
+    ...(input.signalClosedAt !== undefined ? [`🕯️ Candle Closed: ${formatTime(new Date(input.signalClosedAt + 1))}`] : []),
+    ...(input.stopSweepAt !== undefined ? [`🛡️ Sweep Candle Closed: ${formatTime(new Date(input.stopSweepAt + 1))}`] : []),
+    "",
+    `📝 Reason: ${input.reason}`,
+    `🕒 Time: ${formatTime(input.detectedAt)}`,
   ].join("\n");
 }
 
@@ -163,23 +166,26 @@ export function formatTechnicalSellAlert(input: {
 }): string {
   const heading =
     input.reason === "SL hit"
-      ? "🔴 CANDLELINE — STOP LOSS EXIT"
-      : "🔴 CANDLELINE — SELL SIGNAL";
+      ? "🛑 *CANDLELINE — STOP LOSS EXIT*"
+      : "🔴 *CANDLELINE — SELL SIGNAL*";
   const detail =
     input.reason === "SL hit" && input.stop !== undefined
-      ? `Reason: SL hit at ${priceText(input.stop)}`
-      : `Reason: ${input.reason}`;
+      ? `⚠️ Reason: SL hit at ${priceText(input.stop)}`
+      : `📝 Reason: ${input.reason}`;
   return [
     heading,
-    `Pair: ${pairName(input.symbol)}`,
-    `Current Price: ${priceText(input.price)}`,
-    ...(input.timeframe ? [`Timeframe: ${intervalNames[input.timeframe]}${input.reason === "SL hit" ? " structural stop · live quote" : ""}`] : []),
-    ...(input.setup ? [`Strategy: ${input.setup}`] : []),
-    ...(input.score !== undefined ? [`Setup Score: ${input.score}/100`] : []),
-    ...(input.referenceLevel !== undefined ? [`Broken Support: ${priceText(input.referenceLevel)}`] : []),
-    ...(input.signalClosedAt !== undefined ? [`Candle Closed: ${formatTime(new Date(input.signalClosedAt + 1))}`] : []),
+    "",
+    `🪙 *Pair: ${pairName(input.symbol)}*`,
+    `💰 *Current Price: ${priceText(input.price)}*`,
+    ...(input.reason === "SL hit" && input.stop !== undefined ? [`🛑 *Stop Loss: ${priceText(input.stop)}*`] : []),
+    ...(input.referenceLevel !== undefined ? [`📉 Broken Support: ${priceText(input.referenceLevel)}`] : []),
+    "",
+    ...(input.timeframe ? [`⏱️ Timeframe: ${intervalNames[input.timeframe]}${input.reason === "SL hit" ? " structural stop · live quote" : ""}`] : []),
+    ...(input.setup ? [`📊 Strategy: ${input.setup}`] : []),
+    ...(input.score !== undefined ? [`⭐ Setup Score: ${input.score}/100`] : []),
+    ...(input.signalClosedAt !== undefined ? [`🕯️ Candle Closed: ${formatTime(new Date(input.signalClosedAt + 1))}`] : []),
     detail,
-    `Time: ${formatTime(input.detectedAt)}`,
+    `🕒 Time: ${formatTime(input.detectedAt)}`,
   ].join("\n");
 }
 

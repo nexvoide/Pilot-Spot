@@ -168,7 +168,11 @@ describe("Technical Analysis WhatsApp alerts", () => {
       strong: true,
       detectedAt: new Date(now),
     });
-    expect(buy).toContain("CANDLELINE — STRONG BUY SIGNAL");
+    expect(buy).toContain("🟢 *CANDLELINE — STRONG BUY SIGNAL*\n\n");
+    expect(buy).toContain("💰 *Entry Price: $100.00*");
+    expect(buy).toContain("🛑 *Stop Loss: $95.00*");
+    expect(buy).toContain("📏 Stop Distance: 5.00% of entry price");
+    expect(buy).toContain("⭐ Setup Score: 90/100");
     expect(buy).toContain("Pair: BTC/USDT");
     expect(buy).toContain("Timeframe: 15 min");
     expect(buy).toContain("Setup Score: 90/100");
@@ -180,7 +184,9 @@ describe("Technical Analysis WhatsApp alerts", () => {
       stop: 95,
       detectedAt: new Date(now),
     });
-    expect(sell).toContain("CANDLELINE — STOP LOSS EXIT");
+    expect(sell).toContain("🛑 *CANDLELINE — STOP LOSS EXIT*\n\n");
+    expect(sell).toContain("💰 *Current Price: $94.90*");
+    expect(sell).toContain("🛑 *Stop Loss: $95.00*");
     expect(sell).toContain("Current Price: $94.90");
     expect(sell).toContain("Reason: SL hit at $95.00");
   });
@@ -202,7 +208,8 @@ describe("Technical Analysis WhatsApp alerts", () => {
     expect(messages()[1]).toContain("Timeframe: 15 min");
     expect(messages()[1]).toContain("Strategy: Bearish Breakdown");
     expect(messages()[1]).toContain("Setup Score: 78/100");
-    expect(messages()[1]).toContain("Broken Support: $99.20");
+    expect(messages()[1]).toContain("📉 Broken Support: $99.20");
+    expect(messages()[1]).toContain("🔴 *CANDLELINE — SELL SIGNAL*");
     const exitAt = Date.now();
     expect(savedPair()).toMatchObject({ trade: null, lastExitAt: exitAt, lastExitLevel: 99.2 });
     advance(5);
@@ -434,10 +441,10 @@ describe("Technical Analysis WhatsApp alerts", () => {
     mocks.build.mockReturnValue(sellPlan);
     expect((await runTechnicalAlerts()).sent).toBe(1);
     expect(messages().map((message) => message.split("\n")[0])).toEqual([
-      "🟢 CANDLELINE — STRONG BUY SIGNAL",
-      "🔴 CANDLELINE — SELL SIGNAL",
-      "🟢 CANDLELINE — BUY SIGNAL",
-      "🔴 CANDLELINE — SELL SIGNAL",
+      "🟢 *CANDLELINE — STRONG BUY SIGNAL*",
+      "🔴 *CANDLELINE — SELL SIGNAL*",
+      "🟢 *CANDLELINE — BUY SIGNAL*",
+      "🔴 *CANDLELINE — SELL SIGNAL*",
     ]);
   });
 
@@ -494,8 +501,8 @@ describe("Technical Analysis WhatsApp alerts", () => {
     mocks.build.mockReturnValue(sellPlan);
     expect((await runTechnicalAlerts())).toMatchObject({ queued: 1, sent: 2 });
     expect(messages().slice(1).map((message) => message.split("\n")[0])).toEqual([
-      "🟢 CANDLELINE — STRONG BUY SIGNAL",
-      "🔴 CANDLELINE — SELL SIGNAL",
+      "🟢 *CANDLELINE — STRONG BUY SIGNAL*",
+      "🔴 *CANDLELINE — SELL SIGNAL*",
     ]);
     expect(savedPair().trade).toBeNull();
     expect(queue).toHaveLength(0);
