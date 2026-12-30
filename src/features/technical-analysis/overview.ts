@@ -15,7 +15,7 @@ export function explainMarket(input: OverviewInput): PlainOverview {
   const supports = [...primary.zones].filter((z) => z.high < price).sort((a, b) => b.high - a.high);
   const resistance = primary.zones.filter((z) => z.low > price).sort((a, b) => a.low - b.low)[0];
   const support = supports[0];
-  const recovery = resistance?.high ?? (primary.ema20 !== null && primary.ema20 > price ? primary.ema20 : null);
+  const recovery = resistance?.high ?? (primary.ema21 !== null && primary.ema21 > price ? primary.ema21 : null);
   const hourDirection = hourly.bias === 'bullish' ? 'buyers show more strength' : hourly.bias === 'bearish' ? 'sellers still have the advantage' : 'neither side has a clear advantage';
   const broadDirection = broad.bias === 'bullish' ? 'leans upward' : broad.bias === 'bearish' ? 'leans downward' : 'has no clear direction';
   const opening = bias === 'bearish' ? `${name} is under selling pressure overall.` : bias === 'bullish' ? `${name} is showing more buying strength overall.` : `${name} does not have a clear shared trend across the timeframes.`;

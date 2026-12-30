@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { entryEventRisk } from "../shared/market-calendar.js";
 import {
   EventCalendarService,
   parseBlsEvents,
@@ -46,6 +47,20 @@ describe("resilient official event calendar", () => {
     await service.getEvents();
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
+  it("keeps a release in recentEvents through 30 minutes after its time, then expires it", async () => {
+    const release = Date.UTC(2026,11,4,13,30);
+    let now = release-60_000;
+    const service = new EventCalendarService(feed(),()=>now);
+    const before = await service.getEvents();
+    expect(entryEventRisk(before,now)?.name).toBe("Employment Situation");
+    now=release+60_000;
+    const after = await service.getEvents();
+    expect(after.events.some(e=>e.name==="Employment Situation")).toBe(false);
+    expect(entryEventRisk(after,now)?.name).toBe("Employment Situation");
+    now=release+30*60_000+1;
+    expect(entryEventRisk(await service.getEvents(),now)).toBeUndefined();
+  });
+
   it("keeps Fed dates available when BLS fails and identifies the verified BLS backup", async () => {
     const result = await new EventCalendarService(
       feed(403),

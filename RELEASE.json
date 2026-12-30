@@ -19,5 +19,16 @@
     "browser_preview": "Live Crypto and global routes, asset selection, pause/resume and ongoing data collection verified."
   },
   "flow_limit": "Concurrent venue trading pressure estimates, not verified institutional transfers. Non-crypto assets are perpetual proxies. TLT is the only bond proxy.",
-  "deployment_note": "The ChatGPT Site and pilotspot.vercel.app are separate deployments. Deploy this source ZIP to update Vercel; accept the PWA Update prompt for FLOW MAP V12."
+  "deployment_note": "The ChatGPT Site and pilotspot.vercel.app are separate deployments. Deploy this source ZIP to update Vercel; accept the PWA Update prompt for FLOW MAP V12.",
+  "latest_signal_update": {
+    "mode": "research-i2-paper-only",
+    "assets": [
+      "BTCUSDT",
+      "ZECUSDT"
+    ],
+    "backtest": "Exact deployed replay matched Round 2 comparison; not profitable in validation",
+    "related_tests_passed": 110,
+    "production_build": "passed",
+    "document": "INTRADAY_PAPER_DEPLOYMENT.md"
+  }
 }

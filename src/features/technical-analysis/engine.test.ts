@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketCandle } from '@/lib/binance/types';
-import { buildTradePlan, calculateRiskSizedPosition, intervalMs, studyMarket, updateTrackedTradeStop, type TechnicalStudy, type TerminalInterval } from './engine';
+import { assessMarketRegime, adaptiveStopBuffer, buildTradePlan, calculateRiskSizedPosition, intervalMs, studyMarket, updateTrackedTradeStop, type TechnicalStudy, type TerminalInterval } from './engine';
 
 const NOW = Date.UTC(2026, 11, 2, 8);
 function candles(interval: TerminalInterval = '15m', count = 300): MarketCandle[] {
@@ -17,8 +17,8 @@ function makeStudy(interval: TerminalInterval, options: Partial<TechnicalStudy> 
     ...result,
     atr: 2,
     close: 100,
-    ema9: 100,
-    ema20: 100,
+    ema7: 100,
+    ema21: 100,
     ema50: 99,
     ema200: 98,
     rsi: 48,
@@ -59,7 +59,7 @@ const primaryTurns = [
 ];
 
 function confirmedBuy(options: Partial<TechnicalStudy> = {}, sweepLow = 99.75, includeSweep = true): TechnicalStudy {
-  const base = makeStudy('15m', { atr: 0.8, structure: 'bullish', ema20: 100.1, turns: primaryTurns, ...options });
+  const base = makeStudy('15m', { atr: 0.8, structure: 'bullish', ema21: 100.1, turns: primaryTurns, ...options });
   const clean = base.candles.map((c, i) => i >= base.candles.length - 12
     ? { ...c, open: 100.1, low: 100, high: 100.45, close: 100.15 } : c);
   if (includeSweep) {
@@ -72,13 +72,13 @@ function confirmedBuy(options: Partial<TechnicalStudy> = {}, sweepLow = 99.75, i
 }
 
 function hourlyRecovery(): TechnicalStudy {
-  return tail(makeStudy('1h', { atr: 2, structure: 'mixed', ema20: 100.1,
+  return tail(makeStudy('1h', { atr: 2, structure: 'mixed', ema21: 100.1,
     turns: [
       { index: 200, price: 96, type: 'low' }, { index: 230, price: 99.8, type: 'low' },
       { index: 240, price: 102, type: 'high' }, { index: 260, price: 104, type: 'high' },
     ], rsi: 51, previousRsi: 43, macdHistogram: .1, previousHistogram: -.1, relativeVolume: 1.4 }),
     { open: 99.9, low: 99.6, high: 100.2, close: 99.95 },
-    { open: 99.95, low: 95.8, high: 100.5, close: 100.35 });
+    { open: 99.95, low: 97.5, high: 100.5, close: 100.35 });
 }
 
 function sellStudy(single = false): TechnicalStudy {
@@ -102,6 +102,15 @@ describe('technical dashboard market calculations', () => {
     expect(after.ema200).toBe(before.ema200);
     expect(after.score).toBe(before.score);
     expect(after.closedAt).toBe(NOW - 1);
+  });
+
+  it('calculates actual EMA7/21/50 periods on completed candle closes', () => {
+    const series = candles().map((c, i) => ({ ...c, open: 100 + i / 5, close: 100 + i / 5, low: 99 + i / 5, high: 101 + i / 5 }));
+    const study = studyMarket(series, '15m', NOW);
+    // A linear ramp has a steady EMA lag of (period - 1)/2 steps.
+    expect(study.ema7).toBeCloseTo(series.at(-1)!.close - .6, 6);
+    expect(study.ema21).toBeCloseTo(series.at(-1)!.close - 2, 6);
+    expect(study.ema50).toBeCloseTo(series.at(-1)!.close - 4.9, 6);
   });
 
   it('handles flat candles without manufacturing directional momentum or trend strength', () => {
@@ -158,27 +167,29 @@ describe('stable multi-timeframe BUY and SELL setups', () => {
     expect(plan.stopSweepAt).toBe(NOW - 3 * intervalMs['15m'] - 1);
   });
 
-  it('requires actual 15m sweep, not an arbitrary swing, hourly wick or fixed price stop', () => {
+  it('does not invent a stop when price has no substantial reaction low', () => {
     const noSweep = confirmedBuy({}, 99.75, false);
     const plan = buildTradePlan(entryHistory(noSweep, 30, 30), 100.35, true);
     expect(plan.status).toBe('watch');
     expect(plan.stop).toBeNull();
-    expect(plan.explanation).toContain('15-minute liquidity-sweep');
+    expect(plan.explanation).toContain('No intact structural low');
   });
 
   it('blocks an excessive stop distance instead of tightening it artificially', () => {
-    const wide = confirmedBuy({}, 97.5);
+    const wide = confirmedBuy({}, 95);
     const plan = buildTradePlan(entryHistory(wide, 30, 30), 100.35, true);
     expect(plan.status).toBe('watch');
     expect(plan.stop).toBeNull();
     expect(plan.explanation).toContain('too far');
-    expect(plan.explanation).toContain('1.5%');
+    expect(plan.explanation).toContain('4%');
   });
 
-  it('rejects a previously swept low subsequently breached by a non-reclaim candle', () => {
+  it('anchors a fresh staged reclaim to the newest low, not the invalidated wick', () => {
     const base = confirmedBuy();
     base.candles[base.candles.length - 3] = { ...base.candles.at(-3)!, open: 100, low: 99.5, close: 99.6 };
-    expect(buildTradePlan(entryHistory(base, 30, 30), 100.35, true).status).toBe('watch');
+    const plan = buildTradePlan(entryHistory(base, 30, 30), 100.35, true);
+    expect(plan.status).toMatch(/^(buy|strong-buy)$/);
+    expect(plan.stop).toBeCloseTo(99.26);
   });
 
   it('does not trade a weak single close or a 5m candle even when the primary chart looks bullish', () => {
@@ -234,14 +245,17 @@ describe('stable multi-timeframe BUY and SELL setups', () => {
     expect(buildTradePlan(entryHistory(base, 30, 30), 101, true).status).toBe('watch');
   });
 
-  it('applies the same 15m sweep and distance gate to early BUYs', () => {
+  it('accepts a real reaction base without a sweep but rejects an excessively distant stop', () => {
     const noSweep = decisiveBuy();
     noSweep.turns = noSweep.turns.filter(turn => turn.type !== 'low' || turn.price !== 99.9)
       .concat({ index: 230, price: 98.9, type: 'low' });
-    expect(buildTradePlan(entryHistory(noSweep, 30, 30), 100.35, true).status).toBe('watch');
+    const noSweepPlan = buildTradePlan(entryHistory(noSweep, 30, 30), 100.35, true);
+    expect(noSweepPlan.status).toMatch(/^(buy|strong-buy)$/);
+    expect(noSweepPlan.stopAnchorKind).toBe('base');
+    expect(noSweepPlan.stop).toBeCloseTo(99.51);
     const wide = decisiveBuy();
     const i = wide.candles.length - 4;
-    wide.candles[i] = { ...wide.candles[i], low: 97.5 };
+    wide.candles[i] = { ...wide.candles[i], low: 95 };
     const widePlan = buildTradePlan(entryHistory(wide, 30, 30), 100.35, true);
     expect(widePlan.status).toBe('watch');
     expect(widePlan.explanation).toContain('too far');
@@ -269,7 +283,185 @@ describe('stable multi-timeframe BUY and SELL setups', () => {
     expect(buildTradePlan(history, 100.35, true).status).toBe('watch');
   });
 
-  it('uses only the 15m wick and ATR even when an hourly early recovery has a much lower sweep', () => {
+  function lowAreaRecovery(options: Partial<TechnicalStudy> = {}) {
+    const base = makeStudy('15m', { atr: .8, structure: 'bearish', ema7: 99.95, ema21: 100.7, ema50: 101.2,
+      rsi: 44, previousRsi: 38, relativeVolume: .7,
+      turns: [{ index: 250, price: 100, type: 'low' }], ...options });
+    const candles = [...base.candles];
+    for (let i = candles.length - 12; i < candles.length - 4; i++) candles[i] = { ...candles[i], open: 100.2, high: 100.4, low: 100.05, close: 100.2 };
+    candles[candles.length - 4] = { ...candles.at(-4)!, open: 100.2, high: 100.3, low: 100, close: 100.05 };
+    candles[candles.length - 3] = { ...candles.at(-3)!, open: 100.05, high: 100.1, low: 99.45, close: 99.65 };
+    const result = tail({ ...base, candles },
+      { open: 99.65, high: 99.9, low: 99.55, close: 99.75 },
+      { open: 99.75, high: 100.26, low: 99.72, close: 100.22 });
+    const rsi = [...result.series.rsi], ema7 = [...result.series.ema7];
+    rsi.splice(-8, 8, 39, 35, 34, 33, 35, 36, result.previousRsi, result.rsi);
+    ema7.splice(-3, 3, 99.94, 99.90, result.ema7);
+    return { ...result, series: { ...result.series, rsi, ema7 } };
+  }
+
+  it('detects a strong low-area recovery at RSI 44 and EMA7 before EMA21/50 or a higher low are confirmed', () => {
+    const plan = buildTradePlan(entryHistory(lowAreaRecovery(), -35, -35), 100.22, true);
+    expect(plan.status).toBe('buy');
+    expect(plan.setup).toBe('Early Recovery');
+    expect(plan.confirmationBars).toBe(1);
+    expect(plan.quality).toBe(77);
+    expect(plan.stop).toBeCloseTo(99.21);
+    expect(plan.stopSweepAt).toBe(NOW - 2 * intervalMs['15m'] - 1);
+    expect(plan.referenceLevel).toBeCloseTo(99.95);
+    expect(plan.checks.find(c => c.label === 'Volume')?.points).toBe(0);
+    expect(plan.checks.find(c => c.label === 'Market structure')?.detail).toContain('breach reclaimed');
+  });
+
+  it('replays closed synthetic candles and catches recovery below EMA21 before RSI reaches 50, without future candles', () => {
+    const prices = [...Array.from({ length: 280 }, (_, i) => 100 + Math.sin(i / 4) * .15),
+      100.1, 100.05, 99.9, 99.7, 99.5, 99.25, 99, 98.95, 99.14, 99.32, 99.4,
+      99.22, 99.08, 98.86, 98.68, 98.77, 98.93, 99.08, 99.18, 99.38, 99.5];
+    const data = (values: number[], tf: TerminalInterval, end: number) => values.map((close, i) => {
+      const open = values[i - 1] ?? close, d = intervalMs[tf];
+      return { openTime: end - (values.length - i) * d, closeTime: end - (values.length - i - 1) * d - 1,
+        open, close, high: Math.max(open, close) + .055 + (i % 5) * .002,
+        low: Math.min(open, close) - .055 - (i % 7) * .002, volume: 100 };
+    });
+    const bars = data(prices, '15m', NOW);
+    bars[287].low = 98.85;
+    const context = Array.from({ length: 300 }, (_, i) => 100 + Math.sin(i / 4) * .1);
+    const replay = (count: number) => {
+      const end = bars[count - 1].closeTime + 1;
+      const primary = studyMarket(bars.slice(0, count), '15m', end);
+      const higher = (tf: '1h' | '4h') => studyMarket(data(context, tf, Math.floor(end / intervalMs[tf]) * intervalMs[tf]), tf, end);
+      return { primary, plan: buildTradePlan({ '15m': primary, '1h': higher('1h'), '4h': higher('4h') }, primary.close, true) };
+    };
+    for (let count = 293; count < 298; count++) expect(replay(count).plan.status).not.toMatch(/^(buy|strong-buy)$/);
+    const { primary, plan } = replay(298);
+    expect(primary.rsi).toBeGreaterThan(40);
+    expect(primary.rsi).toBeLessThan(50);
+    expect(primary.close).toBeLessThan(primary.ema21!);
+    expect(plan.setup).toBe('Early Recovery');
+    expect(plan.status).toMatch(/^(buy|strong-buy)$/);
+    expect(plan.confirmationBars).toBe(1);
+    expect(plan.stop).toBeLessThan(98.68);
+  });
+
+  it('rejects a weak low-volume rebound even if RSI recovered from 35', () => {
+    const weak = tail(lowAreaRecovery(), {}, { open: 100.14 });
+    expect(buildTradePlan(entryHistory(weak, -35, -35), 100.22, true).status).not.toMatch(/^(buy|strong-buy)$/);
+  });
+
+  it('requires price reclaiming EMA7, but accepts an intact base without a sweep', () => {
+    const below = lowAreaRecovery({ ema7: 100.3 });
+    const noSweep = lowAreaRecovery({ turns: [{ index: 250, price: 98.9, type: 'low' }] });
+    expect(buildTradePlan(entryHistory(below), 100.22, true).status).not.toMatch(/^(buy|strong-buy)$/);
+    const plan = buildTradePlan(entryHistory(noSweep), 100.22, true);
+    expect(plan.status).toMatch(/^(buy|strong-buy)$/);
+    expect(plan.stopAnchorKind).toBe('base');
+    expect(plan.stop).toBeCloseTo(99.21);
+  });
+
+  it('can treat a prolonged breakdown as a new base once demand actually returns', () => {
+    const base = lowAreaRecovery();
+    base.candles[base.candles.length - 4] = { ...base.candles.at(-4)!, low: 99.7, close: 99.8 };
+    const plan = buildTradePlan(entryHistory(base), 100.22, true);
+    expect(plan.status).toMatch(/^(buy|strong-buy)$/);
+    expect(plan.stopAnchorKind).toBe('base');
+    expect(plan.stop).toBeCloseTo(99.21);
+  });
+
+  it('does not fast-track low-area recovery right after an exit or chase an extended quote', () => {
+    const history = entryHistory(lowAreaRecovery(), -35, -35);
+    expect(buildTradePlan(history, 100.22, true, null, { lastExitAt: NOW - 2 * intervalMs['15m'], lastExitLevel: 100 }).status).not.toMatch(/^(buy|strong-buy)$/);
+    expect(buildTradePlan(history, 100.8, true).status).not.toMatch(/^(buy|strong-buy)$/);
+  });
+
+  it('identifies a shallow RSI base with improving demand without waiting for 35 or a sweep', () => {
+    const base = lowAreaRecovery({ turns: [], rsi: 48, previousRsi: 42, relativeVolume: 1.3 });
+    base.series.rsi.splice(-8, 8, 45, 43, 41, 40, 41, 42, 42, 48);
+    const plan = buildTradePlan(entryHistory(base, 30, 30), 100.22, true);
+    expect(plan.status).toMatch(/^(buy|strong-buy)$/);
+    expect(plan.setup).toBe('Early Recovery');
+    expect(plan.stopAnchorKind).toBe('base');
+    expect(plan.stop).toBeCloseTo(99.21);
+  });
+
+  function trendDip() {
+    const study = makeStudy('15m', { atr: .8, ema7: 100.15, ema21: 100, ema50: 99.5,
+      rsi: 54, previousRsi: 48, relativeVolume: 1.1, turns: [], structure: 'mixed' });
+    const bars = [...study.candles];
+    const values = [
+      { open: 100.8, high: 100.9, low: 100.45, close: 100.5 },
+      { open: 100.5, high: 100.6, low: 100.05, close: 100.1 },
+      { open: 100.1, high: 100.2, low: 99.8, close: 99.95 },
+      { open: 99.95, high: 100.08, low: 99.85, close: 100 },
+      { open: 100, high: 100.18, low: 99.95, close: 100.05 },
+      { open: 100.05, high: 100.54, low: 100.02, close: 100.5 },
+    ];
+    values.forEach((c, i) => { bars[bars.length - 6 + i] = { ...bars[bars.length - 6 + i], ...c }; });
+    const ema7 = [...study.series.ema7], ema21 = [...study.series.ema21], rsi = [...study.series.rsi];
+    ema7.splice(-6, 6, 100.5, 100.4, 100.25, 100.12, 100.08, 100.15);
+    ema21.splice(-6, 6, 99.9, 99.93, 99.96, 99.98, 99.99, 100);
+    rsi.splice(-6, 6, 58, 51, 46, 47, 48, 54);
+    return { ...study, candles: bars, close: 100.5, series: { ...study.series, ema7, ema21, rsi } };
+  }
+
+  it('enters a constructive EMA21/50 pullback without an oversold RSI or a sweep', () => {
+    const dip = trendDip(), plan = buildTradePlan(entryHistory(dip, 30, 30), 100.5, true);
+    expect(plan.status).toMatch(/^(buy|strong-buy)$/);
+    expect(plan.setup).toBe('Trend Pullback');
+    expect(plan.stopAnchorKind).toBe('base');
+    expect(plan.stop).toBeCloseTo(99.44);
+    expect(plan.confirmationBars).toBe(1);
+    expect(buildTradePlan(entryHistory(dip, 30, 30), 101.3, true).status).not.toMatch(/^(buy|strong-buy)$/);
+  });
+
+  it('does not open a falling-average bounce or one with no demand', () => {
+    const dip = trendDip();
+    expect(buildTradePlan(entryHistory({ ...dip, ema21: 99.4 }, 30, 30), 100.5, true).status).not.toMatch(/^(buy|strong-buy)$/);
+    expect(buildTradePlan(entryHistory({ ...dip, relativeVolume: .5, macdHistogram: -.2, previousHistogram: .1 }, 30, 30), 100.5, true).status).not.toMatch(/^(buy|strong-buy)$/);
+  });
+
+  function peakStudy() {
+    const study = makeStudy('15m', { atr: 1.2, ema7: 104.95, ema21: 103.6, ema50: 101,
+      rsi: 53, previousRsi: 64, relativeVolume: 1.1, macdHistogram: .1, previousHistogram: .5, turns: [], structure: 'bullish' });
+    const bars = [...study.candles];
+    const values = [
+      { open: 102, high: 103.3, low: 101.9, close: 103.2 },
+      { open: 103.2, high: 104.7, low: 103.1, close: 104.6 },
+      { open: 104.6, high: 107, low: 104.2, close: 105.2 },
+      { open: 105.2, high: 105.6, low: 104.6, close: 104.8 },
+      { open: 104.8, high: 105, low: 103.8, close: 104 },
+    ];
+    values.forEach((c, i) => { bars[bars.length - 5 + i] = { ...bars[bars.length - 5 + i], ...c }; });
+    const ema7 = [...study.series.ema7], ema21 = [...study.series.ema21], rsi = [...study.series.rsi];
+    ema7.splice(-5, 5, 102.3, 103, 104, 104.9, 104.95);
+    ema21.splice(-5, 5, 101.5, 102.1, 102.9, 103.2, 103.6);
+    rsi.splice(-5, 5, 58, 66, 71, 64, 53);
+    return { ...study, candles: bars, close: 104, series: { ...study.series, ema7, ema21, rsi } };
+  }
+
+  it('exits an active profitable rally on peak rejection, RSI deterioration and fast support break, before RSI hits 50', () => {
+    const peak = peakStudy();
+    const trade = { entry: 100, stop: 97, initialStop: 97, target: null, setup: 'Trend Pullback' as const, timeframe: '15m' as const, openedAt: NOW - 12 * intervalMs['15m'] };
+    const plan = buildTradePlan(entryHistory(peak, 30, 30), 104, true, trade);
+    expect(plan.status).toBe('sell');
+    expect(plan.setup).toBe('Resistance Reversal');
+    expect(plan.referenceLevel).toBeCloseTo(104.6);
+    expect(plan.explanation).toContain('Rally rejection');
+    // Recovered quote invalidates the fast support break; healthy trend holds.
+    expect(buildTradePlan(entryHistory(peak, 30, 30), 105.2, true, trade).status).toBe('hold');
+    expect(buildTradePlan(entryHistory({ ...peak, rsi: 66 }, 30, 30), 104, true, trade).status).toBe('hold');
+    expect(buildTradePlan(entryHistory({ ...peak, rsi: 60 }, 30, 30), 104, true, trade).status).toBe('sell');
+    expect(buildTradePlan(entryHistory({ ...peak, relativeVolume: .4, macdHistogram: .6 }, 30, 30), 104, true, trade).status).toBe('hold');
+    expect(buildTradePlan(entryHistory(peak, 30, 30), 104, true, { ...trade, openedAt: NOW - intervalMs['15m'], entry: 105 }).status).toBe('hold');
+  });
+
+  it('does not chase RSI beyond 65 when the quote is also far above EMA7', () => {
+    const history = entryHistory(confirmedBuy({ rsi: 68, previousRsi: 63, ema7: 99 }), 30, 30);
+    const plan = buildTradePlan(history, 100.35, true);
+    expect(plan.status).toBe('watch');
+    expect(plan.explanation).toContain('extended above EMA7');
+  });
+
+  it('uses the hourly setup intact wick and ATR rather than unrelated 15m wick', () => {
     const hourly = hourlyRecovery();
     const primary = confirmedBuy({ structure: 'mixed', turns: [primaryTurns[0]] });
     const history = entryHistory(hourly, 30, 30);
@@ -279,18 +471,18 @@ describe('stable multi-timeframe BUY and SELL setups', () => {
     expect(plan.setup).toBe('Early Recovery');
     expect(plan.timeframe).toBe('1h');
     expect(plan.triggerTimeframe).toBe('15m');
-    expect(plan.stopTimeframe).toBe('15m');
-    expect(plan.stop).toBeCloseTo(99.51);
+    expect(plan.stopTimeframe).toBe('1h');
+    expect(plan.stop).toBeCloseTo(96.6);
     expect(plan.signalClosedAt).toBe(primary.closedAt);
     history['15m'] = confirmedBuy({ structure: 'mixed', turns: [primaryTurns[0]] }, 99.75, false);
-    expect(buildTradePlan(history, 100.35, true).status).toBe('watch');
+    expect(buildTradePlan(history, 100.35, true).status).toMatch(/^(buy|strong-buy)$/);
   });
 
   it('allows hourly breakout with independent 15m confirmation and confirmed stop', () => {
     const hourly = tail(makeStudy('1h', { atr: 1, turns: [
       { index: 200, price: 98, type: 'low' }, { index: 230, price: 99.5, type: 'low' },
       { index: 240, price: 100, type: 'high' }, { index: 260, price: 102, type: 'high' },
-    ], relativeVolume: 1.4, ema20: 99.5 }),
+    ], relativeVolume: 1.4, ema21: 99.5 }),
     { close: 99.95, low: 99.8, high: 100.05 },
     { open: 99.95, low: 99.8, high: 100.4, close: 100.35 });
     const history = entryHistory(hourly, 30, 30);
@@ -298,15 +490,53 @@ describe('stable multi-timeframe BUY and SELL setups', () => {
     const plan = buildTradePlan(history, 100.35, true);
     expect(plan.status).toMatch(/^(buy|strong-buy)$/);
     expect(plan.setup).toBe('Breakout');
-    expect(plan.stopTimeframe).toBe('15m');
+    expect(plan.stopTimeframe).toBe('1h');
   });
 
   it('admits a repeated support bounce only after sustained 15m reclaim', () => {
-    const entry = confirmedBuy({ structure: 'mixed', ema20: 101, atr: .8, relativeVolume: 1.3,
+    const entry = confirmedBuy({ structure: 'mixed', ema21: 101, atr: .8, relativeVolume: 1.3,
       turns: [{ index: 200, price: 99.95, type: 'low' }, { index: 225, price: 99.95, type: 'low' }, { index: 240, price: 102, type: 'high' }] });
     const plan = buildTradePlan(entryHistory(entry, 30, 30), 100.35, true);
     expect(plan.status).toMatch(/^(buy|strong-buy)$/);
     expect(plan.setup).toBe('Range Bounce');
+  });
+
+  it('classifies confirmed low-strength compressed range and blocks entry in the middle', () => {
+    const base = confirmedBuy({ ema50: 100, ema7: 100.05, adx: 12 });
+    for (let i=base.candles.length-25; i<base.candles.length-12; i++) base.candles[i] = { ...base.candles[i], close: i % 2 ? 100.15 : 99.9 };
+    base.candles[base.candles.length-20] = { ...base.candles.at(-20)!, low: 98.5 };
+    const history = entryHistory(base, 0, 0);
+    history['1h'] = { ...history['1h']!, bias: 'mixed', adx: 12 };
+    expect(assessMarketRegime(base,history['1h']!,history['4h']!).kind).toBe('range');
+    const blocked = buildTradePlan(history,100.35,true);
+    expect(blocked.status).toBe('watch');
+    expect(blocked.explanation).toContain('Sideways compression');
+    // ADX is not a universal veto: a range-floor setup can still qualify.
+    const near = confirmedBuy({ ema50: 100, ema7: 100.05, adx: 12 });
+    for (let i=near.candles.length-25; i<near.candles.length-12; i++) near.candles[i] = { ...near.candles[i], close: i % 2 ? 100.15 : 99.9 };
+    near.candles[near.candles.length-20] = { ...near.candles.at(-20)!, high: 102 };
+    const nearHistory = entryHistory(near,0,0);
+    nearHistory['1h'] = { ...nearHistory['1h']!, bias: 'mixed', adx: 12 };
+    const allowed = buildTradePlan(nearHistory,100.35,true);
+    expect(allowed.status).toMatch(/^(buy|strong-buy)$/);
+    expect(allowed.regime).toBe('range');
+  });
+
+  it('avoids a cramped entry immediately below repeatedly tested overhead resistance', () => {
+    const base = confirmedBuy({ turns: [...primaryTurns, { index: 270, price: 100.47, type: 'high' }, { index: 285, price: 100.48, type: 'high' }] });
+    const plan = buildTradePlan(entryHistory(base,30,30),100.35,true);
+    expect(plan.status).toBe('watch');
+    expect(plan.explanation).toContain('repeatedly tested resistance');
+  });
+
+  it('widens the structural buffer for real wick noise and enforces an ATR risk floor', () => {
+    const quiet = makeStudy('15m',{atr:2});
+    const noisy = {...quiet,candles:quiet.candles.map(c=>({...c,low:98.9}))};
+    expect(adaptiveStopBuffer(noisy)).toBeCloseTo(.45);
+    const plan = buildTradePlan(entryHistory(confirmedBuy(),30,30),100.35,true);
+    expect(plan.stop).not.toBeNull();
+    expect(100.35-plan.stop!).toBeGreaterThanOrEqual(.8*.8-1e-9);
+    expect(plan.stopBufferAtr).toBeGreaterThanOrEqual(.3-1e-9);
   });
 
   it('does not chase an extended quote or enter below trigger', () => {
@@ -348,7 +578,7 @@ describe('stable multi-timeframe BUY and SELL setups', () => {
   it('allows an actual hourly support break only if 15m remains below the level', () => {
     const hourly = tail(makeStudy('1h', { turns: [
       { index: 230, price: 101, type: 'low' }, { index: 240, price: 110, type: 'high' }, { index: 260, price: 105, type: 'high' },
-    ], structure: 'bearish', rsi: 39, previousRsi: 55, macdHistogram: -0.3, previousHistogram: -0.1, relativeVolume: 1.3, ema20: 103 }),
+    ], structure: 'bearish', rsi: 39, previousRsi: 55, macdHistogram: -0.3, previousHistogram: -0.1, relativeVolume: 1.3, ema21: 103 }),
     { open: 104, high: 105.3, low: 103.5, close: 104.8 },
     { open: 104.8, high: 105, low: 99.8, close: 100.4 });
     const history = entryHistory(hourly, 30, 30);
@@ -449,16 +679,17 @@ describe('structural trailing stops and capital risk sizing', () => {
       103,
       study.candles[270].closeTime,
     );
-    expect(advanced.stop).toBeCloseTo(100.4, 8);
+    expect(advanced.stop).toBeCloseTo(100.1, 8);
     expect(advanced.trailingActive).toBe(true);
   });
 
-  it('trails an hourly entry only from confirmed 15m structure', () => {
+  it('trails an hourly entry using hourly structure and preserves previously recorded 15m stops', () => {
     const study = makeStudy('15m', { atr: 2, turns: [{ index: 250, price: 99, type: 'low' }, { index: 280, price: 101, type: 'low' }] });
     const trade = { entry: 100, stop: 98, initialStop: 98, target: null, setup: 'Trend Pullback' as const,
       timeframe: '1h' as const, openedAt: study.candles[260].openTime, oneRReachedAt: study.candles[270].closeTime };
-    expect(updateTrackedTradeStop(trade, { ...study, interval: '1h' }, 103).stop).toBe(98);
-    expect(updateTrackedTradeStop(trade, study, 103)).toMatchObject({ stop: 100.4, stopTimeframe: '15m', trailingActive: true });
+    expect(updateTrackedTradeStop(trade, study, 103).stop).toBe(98);
+    expect(updateTrackedTradeStop(trade, { ...study, interval: '1h' }, 103)).toMatchObject({ stop: 100.1, stopTimeframe: '1h', trailingActive: true });
+    expect(updateTrackedTradeStop({ ...trade, stopTimeframe: '15m' }, study, 103)).toMatchObject({ stop: 100.1, stopTimeframe: '15m' });
   });
 
   it('does not trail against a higher low that formed before the first observed 1R move', () => {

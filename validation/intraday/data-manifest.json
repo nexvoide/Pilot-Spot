@@ -1,0 +1,18 @@
+[
+  {
+    "symbol": "BTCUSDT",
+    "rows": 132096,
+    "start": "1679702400000",
+    "endExclusive": 1798588800000,
+    "sha256": "a26d444ece4ab9aef5e563367ff03e49584f2b01d2670612e7c6c3ac8ae36bfa",
+    "source": "Binance public spot monthly archives plus prior verified series"
+  },
+  {
+    "symbol": "ZECUSDT",
+    "rows": 132096,
+    "start": "1679702400000",
+    "endExclusive": 1798588800000,
+    "sha256": "794c7fac38ef28c77f8c881d51dfabd12243db583a353268dbafd08b5b1ceb2a",
+    "source": "Binance public spot monthly archives plus prior verified series"
+  }
+]

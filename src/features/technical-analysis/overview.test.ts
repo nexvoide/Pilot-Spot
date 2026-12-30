@@ -20,12 +20,12 @@ describe('plain-English overview', () => {
     expect(explainMarket(i).tone).toBe('bearish');
   });
   it('does not manufacture a resistance target when none exists above price', () => {
-    const i = input(); i.primary.zones = []; i.primary.ema20 = 99;
+    const i = input(); i.primary.zones = []; i.primary.ema21 = 99;
     const text = explainMarket(i).text;
     expect(text).toContain('higher low'); expect(text).not.toContain('above $');
   });
   it('does not call a zone already crossed by live price an overhead recovery level', () => {
-    const i = input(); i.price = 107; i.primary.ema20 = 99;
+    const i = input(); i.price = 107; i.primary.ema21 = 99;
     const text = explainMarket(i).text;
     expect(text).not.toContain('above $106.00');
     expect(text).toContain('below $104.00');

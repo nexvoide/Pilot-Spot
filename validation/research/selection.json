@@ -1,0 +1,1390 @@
+{
+  "periods": {
+    "development": [
+      "2025-01-01",
+      "2026-01-01"
+    ],
+    "validation": [
+      "2026-01-01",
+      "2026-07-01"
+    ],
+    "holdout": [
+      "2026-07-01",
+      "2026-12-30"
+    ]
+  },
+  "criteria": {
+    "development_min_trades_per_asset": 20,
+    "validation_min_trades_per_asset": 12,
+    "holdout_min_trades_per_asset": 12,
+    "minimum_profit_factor": 1.15,
+    "maximum_drawdown_pct": 15,
+    "required_net_return_positive": true,
+    "validation_and_holdout_stress_cost_positive": true,
+    "number_of_candidate_models": 12
+  },
+  "costPerSide": 0.0015,
+  "stressCostPerSide": 0.0025,
+  "riskFraction": 0.005,
+  "candidates": [
+    {
+      "config": {
+        "name": "A1_4h_breakout20",
+        "setup": "breakout",
+        "interval": "4h",
+        "trend": "rising",
+        "lookback": 20,
+        "stop_bars": 5,
+        "min_atr": 1.5,
+        "trail_atr": 3.5,
+        "exit_bars": 10,
+        "risk_interval": "4h",
+        "max_price_stop": 0.08,
+        "max_atr": 5.0
+      },
+      "metrics": {
+        "BTCUSDT": {
+          "development": {
+            "netReturnPct": -3.3292850935496276,
+            "trades": 29,
+            "winRatePct": 27.586206896551722,
+            "profitFactor": 0.5601757002865695,
+            "meanR": -0.23131711266203553,
+            "maxDrawdownPct": 4.344449250673007,
+            "stops": 12,
+            "medianHoldingHours": 60.0,
+            "exposurePct": 28.27054794520548,
+            "skippedFills": 0,
+            "signals": 29,
+            "endingEquity": 9667.071490645038,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -1.5411909483006414,
+            "trades": 14,
+            "winRatePct": 35.714285714285715,
+            "profitFactor": 0.45203090504001403,
+            "meanR": -0.2206888730091961,
+            "maxDrawdownPct": 2.8086133489091374,
+            "stops": 9,
+            "medianHoldingHours": 88.75,
+            "exposurePct": 27.31353591160221,
+            "skippedFills": 0,
+            "signals": 14,
+            "endingEquity": 9845.880905169935,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -1.8242464818184811,
+            "trades": 14,
+            "winRatePct": 35.714285714285715,
+            "profitFactor": 0.36918040926049156,
+            "meanR": -0.2618914779355703,
+            "maxDrawdownPct": 2.8415922976236,
+            "stops": 9,
+            "medianHoldingHours": 88.75,
+            "exposurePct": 27.31353591160221,
+            "skippedFills": 0,
+            "signals": 14,
+            "endingEquity": 9817.575351818152,
+            "costPerSide": 0.0025
+          }
+        },
+        "ZECUSDT": {
+          "development": {
+            "netReturnPct": -2.1552691640812194,
+            "trades": 19,
+            "winRatePct": 31.57894736842105,
+            "profitFactor": 0.5193593414307923,
+            "meanR": -0.22704047950072018,
+            "maxDrawdownPct": 4.072600905571287,
+            "stops": 11,
+            "medianHoldingHours": 52.0,
+            "exposurePct": 13.367579908675799,
+            "skippedFills": 0,
+            "signals": 19,
+            "endingEquity": 9784.473083591878,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": 7.577324162054944,
+            "trades": 4,
+            "winRatePct": 75.0,
+            "profitFactor": 17.84454633428974,
+            "meanR": 3.726133721220452,
+            "maxDrawdownPct": 1.7437338519321288,
+            "stops": 1,
+            "medianHoldingHours": 88.0,
+            "exposurePct": 9.875690607734807,
+            "skippedFills": 0,
+            "signals": 4,
+            "endingEquity": 10757.732416205494,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": 7.275755538400475,
+            "trades": 4,
+            "winRatePct": 75.0,
+            "profitFactor": 17.131086286292245,
+            "meanR": 3.5806318699139377,
+            "maxDrawdownPct": 1.7030295319681925,
+            "stops": 1,
+            "medianHoldingHours": 88.0,
+            "exposurePct": 9.875690607734807,
+            "skippedFills": 0,
+            "signals": 4,
+            "endingEquity": 10727.575553840048,
+            "costPerSide": 0.0025
+          }
+        }
+      },
+      "qualified": false
+    },
+    {
+      "config": {
+        "name": "A2_4h_breakout40",
+        "setup": "breakout",
+        "interval": "4h",
+        "trend": "rising",
+        "lookback": 40,
+        "stop_bars": 8,
+        "min_atr": 2,
+        "trail_atr": 4,
+        "exit_bars": 15,
+        "risk_interval": "4h",
+        "max_price_stop": 0.08,
+        "max_atr": 5.0
+      },
+      "metrics": {
+        "BTCUSDT": {
+          "development": {
+            "netReturnPct": -1.3549871484870524,
+            "trades": 16,
+            "winRatePct": 31.25,
+            "profitFactor": 0.43875420393052633,
+            "meanR": -0.16982034810300717,
+            "maxDrawdownPct": 1.8797783285043799,
+            "stops": 7,
+            "medianHoldingHours": 137.875,
+            "exposurePct": 25.513698630136986,
+            "skippedFills": 0,
+            "signals": 16,
+            "endingEquity": 9864.501285151295,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -1.272599014530973,
+            "trades": 9,
+            "winRatePct": 11.11111111111111,
+            "profitFactor": 0.10828656086317817,
+            "meanR": -0.2841587785648574,
+            "maxDrawdownPct": 2.078261099134056,
+            "stops": 3,
+            "medianHoldingHours": 122.5,
+            "exposurePct": 25.24171270718232,
+            "skippedFills": 0,
+            "signals": 9,
+            "endingEquity": 9872.740098546903,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -1.4184821057038777,
+            "trades": 9,
+            "winRatePct": 11.11111111111111,
+            "profitFactor": 0.0833447647755009,
+            "meanR": -0.3169937845662402,
+            "maxDrawdownPct": 2.132727265421535,
+            "stops": 3,
+            "medianHoldingHours": 122.5,
+            "exposurePct": 25.24171270718232,
+            "skippedFills": 0,
+            "signals": 9,
+            "endingEquity": 9858.151789429612,
+            "costPerSide": 0.0025
+          }
+        },
+        "ZECUSDT": {
+          "development": {
+            "netReturnPct": -2.0349925410429903,
+            "trades": 7,
+            "winRatePct": 0.0,
+            "profitFactor": 0.0,
+            "meanR": -0.5862694858276523,
+            "maxDrawdownPct": 2.4992529323509407,
+            "stops": 4,
+            "medianHoldingHours": 52.0,
+            "exposurePct": 5.276826484018265,
+            "skippedFills": 0,
+            "signals": 7,
+            "endingEquity": 9796.5007458957,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": 2.0044483808879354,
+            "trades": 2,
+            "winRatePct": 100.0,
+            "profitFactor": null,
+            "meanR": 2.0024343741905515,
+            "maxDrawdownPct": 1.0848219913020525,
+            "stops": 2,
+            "medianHoldingHours": 108.125,
+            "exposurePct": 4.9781307550644565,
+            "skippedFills": 0,
+            "signals": 2,
+            "endingEquity": 10200.444838088793,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": 1.9317592510676995,
+            "trades": 2,
+            "winRatePct": 100.0,
+            "profitFactor": null,
+            "meanR": 1.930073316034254,
+            "maxDrawdownPct": 1.0712863695691928,
+            "stops": 2,
+            "medianHoldingHours": 108.125,
+            "exposurePct": 4.9781307550644565,
+            "skippedFills": 0,
+            "signals": 2,
+            "endingEquity": 10193.17592510677,
+            "costPerSide": 0.0025
+          }
+        }
+      },
+      "qualified": false
+    },
+    {
+      "config": {
+        "name": "A3_4h_breakout20_strict",
+        "setup": "breakout",
+        "interval": "4h",
+        "trend": "strict",
+        "lookback": 20,
+        "stop_bars": 5,
+        "min_atr": 1.5,
+        "trail_atr": 3.5,
+        "exit_bars": 10,
+        "risk_interval": "4h",
+        "max_price_stop": 0.08,
+        "max_atr": 5.0
+      },
+      "metrics": {
+        "BTCUSDT": {
+          "development": {
+            "netReturnPct": -0.8707838595206296,
+            "trades": 15,
+            "winRatePct": 33.33333333333333,
+            "profitFactor": 0.756824413333068,
+            "meanR": -0.11437770366501486,
+            "maxDrawdownPct": 2.817475786548364,
+            "stops": 9,
+            "medianHoldingHours": 72.0,
+            "exposurePct": 15.639269406392694,
+            "skippedFills": 0,
+            "signals": 15,
+            "endingEquity": 9912.921614047937,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -1.6718324510943794,
+            "trades": 7,
+            "winRatePct": 28.57142857142857,
+            "profitFactor": 0.1337325014373591,
+            "meanR": -0.48043974023288055,
+            "maxDrawdownPct": 2.0291155407729633,
+            "stops": 3,
+            "medianHoldingHours": 48.0,
+            "exposurePct": 12.356123388581953,
+            "skippedFills": 0,
+            "signals": 7,
+            "endingEquity": 9832.816754890562,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -1.7545931154902106,
+            "trades": 7,
+            "winRatePct": 28.57142857142857,
+            "profitFactor": 0.10334673423906594,
+            "meanR": -0.5044999659180907,
+            "maxDrawdownPct": 2.0702519994551403,
+            "stops": 3,
+            "medianHoldingHours": 48.0,
+            "exposurePct": 12.356123388581953,
+            "skippedFills": 0,
+            "signals": 7,
+            "endingEquity": 9824.54068845098,
+            "costPerSide": 0.0025
+          }
+        },
+        "ZECUSDT": {
+          "development": {
+            "netReturnPct": -0.08062689899382969,
+            "trades": 9,
+            "winRatePct": 33.33333333333333,
+            "profitFactor": 0.9654002847689164,
+            "meanR": -0.014108660943596233,
+            "maxDrawdownPct": 2.6751709953134117,
+            "stops": 4,
+            "medianHoldingHours": 62.75,
+            "exposurePct": 7.953767123287672,
+            "skippedFills": 0,
+            "signals": 9,
+            "endingEquity": 9991.937310100617,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": 7.523117839076732,
+            "trades": 4,
+            "winRatePct": 75.0,
+            "profitFactor": 14.923521565073012,
+            "meanR": 3.7010529328061645,
+            "maxDrawdownPct": 1.7437338519321506,
+            "stops": 2,
+            "medianHoldingHours": 88.0,
+            "exposurePct": 9.490101289134438,
+            "skippedFills": 0,
+            "signals": 4,
+            "endingEquity": 10752.311783907673,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": 7.222994716627751,
+            "trades": 4,
+            "winRatePct": 75.0,
+            "profitFactor": 14.405482214031316,
+            "meanR": 3.5561515717266805,
+            "maxDrawdownPct": 1.7030295319681759,
+            "stops": 2,
+            "medianHoldingHours": 88.0,
+            "exposurePct": 9.490101289134438,
+            "skippedFills": 0,
+            "signals": 4,
+            "endingEquity": 10722.299471662775,
+            "costPerSide": 0.0025
+          }
+        }
+      },
+      "qualified": false
+    },
+    {
+      "config": {
+        "name": "A4_4h_breakout40_any",
+        "setup": "breakout",
+        "interval": "4h",
+        "trend": "none",
+        "lookback": 40,
+        "stop_bars": 8,
+        "min_atr": 2,
+        "trail_atr": 4,
+        "exit_bars": 15,
+        "risk_interval": "4h",
+        "max_price_stop": 0.08,
+        "max_atr": 5.0
+      },
+      "metrics": {
+        "BTCUSDT": {
+          "development": {
+            "netReturnPct": -1.3549871484870524,
+            "trades": 16,
+            "winRatePct": 31.25,
+            "profitFactor": 0.43875420393052633,
+            "meanR": -0.16982034810300717,
+            "maxDrawdownPct": 1.8797783285043799,
+            "stops": 7,
+            "medianHoldingHours": 137.875,
+            "exposurePct": 25.513698630136986,
+            "skippedFills": 0,
+            "signals": 16,
+            "endingEquity": 9864.501285151295,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -1.272599014530973,
+            "trades": 9,
+            "winRatePct": 11.11111111111111,
+            "profitFactor": 0.10828656086317817,
+            "meanR": -0.2841587785648574,
+            "maxDrawdownPct": 2.078261099134056,
+            "stops": 3,
+            "medianHoldingHours": 122.5,
+            "exposurePct": 25.24171270718232,
+            "skippedFills": 0,
+            "signals": 9,
+            "endingEquity": 9872.740098546903,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -1.4184821057038777,
+            "trades": 9,
+            "winRatePct": 11.11111111111111,
+            "profitFactor": 0.0833447647755009,
+            "meanR": -0.3169937845662402,
+            "maxDrawdownPct": 2.132727265421535,
+            "stops": 3,
+            "medianHoldingHours": 122.5,
+            "exposurePct": 25.24171270718232,
+            "skippedFills": 0,
+            "signals": 9,
+            "endingEquity": 9858.151789429612,
+            "costPerSide": 0.0025
+          }
+        },
+        "ZECUSDT": {
+          "development": {
+            "netReturnPct": -2.0349925410429903,
+            "trades": 7,
+            "winRatePct": 0.0,
+            "profitFactor": 0.0,
+            "meanR": -0.5862694858276523,
+            "maxDrawdownPct": 2.4992529323509407,
+            "stops": 4,
+            "medianHoldingHours": 52.0,
+            "exposurePct": 5.276826484018265,
+            "skippedFills": 0,
+            "signals": 7,
+            "endingEquity": 9796.5007458957,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": 2.0044483808879354,
+            "trades": 2,
+            "winRatePct": 100.0,
+            "profitFactor": null,
+            "meanR": 2.0024343741905515,
+            "maxDrawdownPct": 1.0848219913020525,
+            "stops": 2,
+            "medianHoldingHours": 108.125,
+            "exposurePct": 4.9781307550644565,
+            "skippedFills": 0,
+            "signals": 2,
+            "endingEquity": 10200.444838088793,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": 1.9317592510676995,
+            "trades": 2,
+            "winRatePct": 100.0,
+            "profitFactor": null,
+            "meanR": 1.930073316034254,
+            "maxDrawdownPct": 1.0712863695691928,
+            "stops": 2,
+            "medianHoldingHours": 108.125,
+            "exposurePct": 4.9781307550644565,
+            "skippedFills": 0,
+            "signals": 2,
+            "endingEquity": 10193.17592510677,
+            "costPerSide": 0.0025
+          }
+        }
+      },
+      "qualified": false
+    },
+    {
+      "config": {
+        "name": "B1_1h_breakout24",
+        "setup": "breakout",
+        "interval": "1h",
+        "trend": "strict",
+        "lookback": 24,
+        "stop_bars": 8,
+        "min_atr": 1.5,
+        "trail_atr": 3.5,
+        "exit_bars": 12,
+        "risk_interval": "1h",
+        "max_price_stop": 0.08,
+        "max_atr": 5.0
+      },
+      "metrics": {
+        "BTCUSDT": {
+          "development": {
+            "netReturnPct": -2.8030428947838137,
+            "trades": 46,
+            "winRatePct": 32.608695652173914,
+            "profitFactor": 0.6977352118416557,
+            "meanR": -0.12187761864107065,
+            "maxDrawdownPct": 4.372190798214795,
+            "stops": 21,
+            "medianHoldingHours": 18.625,
+            "exposurePct": 12.457191780821917,
+            "skippedFills": 0,
+            "signals": 46,
+            "endingEquity": 9719.695710521619,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -1.387038325864065,
+            "trades": 15,
+            "winRatePct": 33.33333333333333,
+            "profitFactor": 0.5438578341918302,
+            "meanR": -0.1848241543566586,
+            "maxDrawdownPct": 1.9462486326470356,
+            "stops": 9,
+            "medianHoldingHours": 26.0,
+            "exposurePct": 8.603821362799263,
+            "skippedFills": 0,
+            "signals": 15,
+            "endingEquity": 9861.296167413593,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -1.9078556023608861,
+            "trades": 15,
+            "winRatePct": 33.33333333333333,
+            "profitFactor": 0.40732529461155936,
+            "meanR": -0.25556746039638983,
+            "maxDrawdownPct": 2.274760873090382,
+            "stops": 9,
+            "medianHoldingHours": 26.0,
+            "exposurePct": 8.603821362799263,
+            "skippedFills": 0,
+            "signals": 15,
+            "endingEquity": 9809.214439763911,
+            "costPerSide": 0.0025
+          }
+        },
+        "ZECUSDT": {
+          "development": {
+            "netReturnPct": 1.1910328499502576,
+            "trades": 33,
+            "winRatePct": 33.33333333333333,
+            "profitFactor": 1.1576689407784946,
+            "meanR": 0.07682598907671993,
+            "maxDrawdownPct": 3.62650542491856,
+            "stops": 18,
+            "medianHoldingHours": 17.5,
+            "exposurePct": 8.501712328767123,
+            "skippedFills": 0,
+            "signals": 33,
+            "endingEquity": 10119.103284995026,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": 1.284003114014931,
+            "trades": 13,
+            "winRatePct": 38.46153846153847,
+            "profitFactor": 1.5619402434111032,
+            "meanR": 0.20052227745313497,
+            "maxDrawdownPct": 1.6423063222650378,
+            "stops": 7,
+            "medianHoldingHours": 16.0,
+            "exposurePct": 6.5492633517495396,
+            "skippedFills": 0,
+            "signals": 13,
+            "endingEquity": 10128.400311401492,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": 1.0184450631318231,
+            "trades": 13,
+            "winRatePct": 38.46153846153847,
+            "profitFactor": 1.4350995897641121,
+            "meanR": 0.15982631261408548,
+            "maxDrawdownPct": 1.7570294743837582,
+            "stops": 7,
+            "medianHoldingHours": 16.0,
+            "exposurePct": 6.5492633517495396,
+            "skippedFills": 0,
+            "signals": 13,
+            "endingEquity": 10101.844506313182,
+            "costPerSide": 0.0025
+          }
+        }
+      },
+      "qualified": false
+    },
+    {
+      "config": {
+        "name": "B2_1h_breakout48",
+        "setup": "breakout",
+        "interval": "1h",
+        "trend": "rising",
+        "lookback": 48,
+        "stop_bars": 10,
+        "min_atr": 2,
+        "trail_atr": 4,
+        "exit_bars": 24,
+        "risk_interval": "1h",
+        "max_price_stop": 0.08,
+        "max_atr": 5.0
+      },
+      "metrics": {
+        "BTCUSDT": {
+          "development": {
+            "netReturnPct": -2.9395879561306737,
+            "trades": 46,
+            "winRatePct": 32.608695652173914,
+            "profitFactor": 0.7598529461612293,
+            "meanR": -0.12601544317290037,
+            "maxDrawdownPct": 5.7791869730258,
+            "stops": 34,
+            "medianHoldingHours": 24.5,
+            "exposurePct": 17.98230593607306,
+            "skippedFills": 0,
+            "signals": 46,
+            "endingEquity": 9706.041204386933,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -3.7959389762781237,
+            "trades": 21,
+            "winRatePct": 23.809523809523807,
+            "profitFactor": 0.3525022121065946,
+            "meanR": -0.36666539843549634,
+            "maxDrawdownPct": 5.442001613007469,
+            "stops": 18,
+            "medianHoldingHours": 23.5,
+            "exposurePct": 13.420810313075506,
+            "skippedFills": 0,
+            "signals": 21,
+            "endingEquity": 9620.406102372188,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -4.3662267504450565,
+            "trades": 21,
+            "winRatePct": 23.809523809523807,
+            "profitFactor": 0.27388780444740324,
+            "meanR": -0.4234571479155927,
+            "maxDrawdownPct": 5.628489887982329,
+            "stops": 18,
+            "medianHoldingHours": 23.5,
+            "exposurePct": 13.420810313075506,
+            "skippedFills": 0,
+            "signals": 21,
+            "endingEquity": 9563.377324955494,
+            "costPerSide": 0.0025
+          }
+        },
+        "ZECUSDT": {
+          "development": {
+            "netReturnPct": 3.5229505218691726,
+            "trades": 29,
+            "winRatePct": 44.827586206896555,
+            "profitFactor": 1.5437709551542027,
+            "meanR": 0.24409586719134846,
+            "maxDrawdownPct": 3.1631803740985807,
+            "stops": 22,
+            "medianHoldingHours": 32.25,
+            "exposurePct": 12.171803652968036,
+            "skippedFills": 0,
+            "signals": 29,
+            "endingEquity": 10352.295052186917,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": 3.10396727263762,
+            "trades": 10,
+            "winRatePct": 50.0,
+            "profitFactor": 2.7669698526456514,
+            "meanR": 0.6185480377394275,
+            "maxDrawdownPct": 1.3391886476778043,
+            "stops": 10,
+            "medianHoldingHours": 20.625,
+            "exposurePct": 7.803867403314917,
+            "skippedFills": 0,
+            "signals": 10,
+            "endingEquity": 10310.396727263762,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": 2.830927175325848,
+            "trades": 10,
+            "winRatePct": 50.0,
+            "profitFactor": 2.591177697319101,
+            "meanR": 0.5649423365731134,
+            "maxDrawdownPct": 1.325201624005654,
+            "stops": 10,
+            "medianHoldingHours": 20.625,
+            "exposurePct": 7.803867403314917,
+            "skippedFills": 0,
+            "signals": 10,
+            "endingEquity": 10283.092717532585,
+            "costPerSide": 0.0025
+          }
+        }
+      },
+      "qualified": false
+    },
+    {
+      "config": {
+        "name": "B3_1h_breakout24_loose",
+        "setup": "breakout",
+        "interval": "1h",
+        "trend": "rising",
+        "lookback": 24,
+        "stop_bars": 8,
+        "min_atr": 1.5,
+        "trail_atr": 4,
+        "exit_bars": 12,
+        "risk_interval": "1h",
+        "max_price_stop": 0.08,
+        "max_atr": 5.0
+      },
+      "metrics": {
+        "BTCUSDT": {
+          "development": {
+            "netReturnPct": -5.352090848523572,
+            "trades": 65,
+            "winRatePct": 29.230769230769234,
+            "profitFactor": 0.596308681539192,
+            "meanR": -0.16751468908600933,
+            "maxDrawdownPct": 7.105285531034841,
+            "stops": 28,
+            "medianHoldingHours": 18.5,
+            "exposurePct": 17.831050228310502,
+            "skippedFills": 0,
+            "signals": 65,
+            "endingEquity": 9464.790915147643,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -2.3040171260616638,
+            "trades": 27,
+            "winRatePct": 33.33333333333333,
+            "profitFactor": 0.6314351106626244,
+            "meanR": -0.17061816392665885,
+            "maxDrawdownPct": 4.361499164073524,
+            "stops": 15,
+            "medianHoldingHours": 23.5,
+            "exposurePct": 15.245165745856353,
+            "skippedFills": 0,
+            "signals": 27,
+            "endingEquity": 9769.598287393834,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -3.3621273675802477,
+            "trades": 27,
+            "winRatePct": 29.629629629629626,
+            "profitFactor": 0.4839111561202214,
+            "meanR": -0.25161615901010875,
+            "maxDrawdownPct": 4.770916378693966,
+            "stops": 15,
+            "medianHoldingHours": 23.5,
+            "exposurePct": 15.245165745856353,
+            "skippedFills": 0,
+            "signals": 27,
+            "endingEquity": 9663.787263241975,
+            "costPerSide": 0.0025
+          }
+        },
+        "ZECUSDT": {
+          "development": {
+            "netReturnPct": 1.9517370204637396,
+            "trades": 50,
+            "winRatePct": 36.0,
+            "profitFactor": 1.1835216854241457,
+            "meanR": 0.08149300328176169,
+            "maxDrawdownPct": 3.433492800254797,
+            "stops": 20,
+            "medianHoldingHours": 20.0,
+            "exposurePct": 15.507990867579908,
+            "skippedFills": 0,
+            "signals": 50,
+            "endingEquity": 10195.173702046373,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": 2.165600980614446,
+            "trades": 16,
+            "winRatePct": 37.5,
+            "profitFactor": 1.7463507458224483,
+            "meanR": 0.2728752522163743,
+            "maxDrawdownPct": 1.8364881553011723,
+            "stops": 12,
+            "medianHoldingHours": 18.875,
+            "exposurePct": 9.559162062615101,
+            "skippedFills": 0,
+            "signals": 16,
+            "endingEquity": 10216.560098061445,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": 1.8097498543823143,
+            "trades": 16,
+            "winRatePct": 37.5,
+            "profitFactor": 1.6090879423706248,
+            "meanR": 0.22886918697877504,
+            "maxDrawdownPct": 1.820520098952982,
+            "stops": 12,
+            "medianHoldingHours": 18.875,
+            "exposurePct": 9.559162062615101,
+            "skippedFills": 0,
+            "signals": 16,
+            "endingEquity": 10180.974985438232,
+            "costPerSide": 0.0025
+          }
+        }
+      },
+      "qualified": false
+    },
+    {
+      "config": {
+        "name": "C1_1h_pullback",
+        "setup": "pullback",
+        "interval": "1h",
+        "trend": "strict",
+        "lookback": 8,
+        "stop_bars": 8,
+        "min_atr": 1.5,
+        "trail_atr": 3.5,
+        "exit_bars": 12,
+        "risk_interval": "1h",
+        "max_price_stop": 0.08,
+        "max_atr": 5.0
+      },
+      "metrics": {
+        "BTCUSDT": {
+          "development": {
+            "netReturnPct": -3.203752296162188,
+            "trades": 61,
+            "winRatePct": 26.229508196721312,
+            "profitFactor": 0.8087250425932866,
+            "meanR": -0.10233378862819573,
+            "maxDrawdownPct": 6.3164577742810275,
+            "stops": 35,
+            "medianHoldingHours": 15.0,
+            "exposurePct": 13.672945205479452,
+            "skippedFills": 0,
+            "signals": 61,
+            "endingEquity": 9679.624770383782,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -4.617884955015583,
+            "trades": 24,
+            "winRatePct": 20.833333333333336,
+            "profitFactor": 0.3264400196821184,
+            "meanR": -0.392064581381985,
+            "maxDrawdownPct": 5.111958675574109,
+            "stops": 19,
+            "medianHoldingHours": 15.875,
+            "exposurePct": 9.691528545119706,
+            "skippedFills": 0,
+            "signals": 24,
+            "endingEquity": 9538.211504498442,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -5.3765137779606125,
+            "trades": 24,
+            "winRatePct": 20.833333333333336,
+            "profitFactor": 0.25474310219897256,
+            "meanR": -0.45871824335841205,
+            "maxDrawdownPct": 5.644023805363043,
+            "stops": 19,
+            "medianHoldingHours": 15.875,
+            "exposurePct": 9.691528545119706,
+            "skippedFills": 0,
+            "signals": 24,
+            "endingEquity": 9462.34862220394,
+            "costPerSide": 0.0025
+          }
+        },
+        "ZECUSDT": {
+          "development": {
+            "netReturnPct": 8.126629036080569,
+            "trades": 59,
+            "winRatePct": 35.59322033898305,
+            "profitFactor": 1.5048009546696373,
+            "meanR": 0.2768389460442089,
+            "maxDrawdownPct": 4.229063221280068,
+            "stops": 47,
+            "medianHoldingHours": 13.75,
+            "exposurePct": 13.641552511415526,
+            "skippedFills": 0,
+            "signals": 59,
+            "endingEquity": 10812.662903608056,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": 12.636214945973844,
+            "trades": 24,
+            "winRatePct": 45.83333333333333,
+            "profitFactor": 3.337619900885957,
+            "meanR": 1.013387097083766,
+            "maxDrawdownPct": 3.969920657164503,
+            "stops": 18,
+            "medianHoldingHours": 21.125,
+            "exposurePct": 12.810773480662984,
+            "skippedFills": 0,
+            "signals": 24,
+            "endingEquity": 11263.621494597384,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": 11.081750910569909,
+            "trades": 24,
+            "winRatePct": 45.83333333333333,
+            "profitFactor": 3.0336450827173027,
+            "meanR": 0.8948669693195451,
+            "maxDrawdownPct": 3.9849073967402955,
+            "stops": 18,
+            "medianHoldingHours": 21.125,
+            "exposurePct": 12.810773480662984,
+            "skippedFills": 0,
+            "signals": 24,
+            "endingEquity": 11108.175091056992,
+            "costPerSide": 0.0025
+          }
+        }
+      },
+      "qualified": false
+    },
+    {
+      "config": {
+        "name": "C2_1h_pullback_loose",
+        "setup": "pullback",
+        "interval": "1h",
+        "trend": "rising",
+        "lookback": 8,
+        "stop_bars": 8,
+        "min_atr": 1.5,
+        "trail_atr": 4,
+        "exit_bars": 18,
+        "risk_interval": "1h",
+        "max_price_stop": 0.08,
+        "max_atr": 5.0
+      },
+      "metrics": {
+        "BTCUSDT": {
+          "development": {
+            "netReturnPct": -7.854290523938234,
+            "trades": 93,
+            "winRatePct": 23.655913978494624,
+            "profitFactor": 0.7140041180988724,
+            "meanR": -0.1705026794438207,
+            "maxDrawdownPct": 9.612635582593606,
+            "stops": 75,
+            "medianHoldingHours": 17.0,
+            "exposurePct": 24.33219178082192,
+            "skippedFills": 0,
+            "signals": 93,
+            "endingEquity": 9214.570947606177,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -4.765174839038044,
+            "trades": 39,
+            "winRatePct": 28.205128205128204,
+            "profitFactor": 0.6036257915652358,
+            "meanR": -0.24724268784457,
+            "maxDrawdownPct": 7.844281047520925,
+            "stops": 36,
+            "medianHoldingHours": 17.5,
+            "exposurePct": 20.275092081031307,
+            "skippedFills": 0,
+            "signals": 39,
+            "endingEquity": 9523.482516096195,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -6.263965742871247,
+            "trades": 39,
+            "winRatePct": 25.64102564102564,
+            "profitFactor": 0.48778207408048857,
+            "meanR": -0.3290627376111631,
+            "maxDrawdownPct": 8.366075304937345,
+            "stops": 36,
+            "medianHoldingHours": 17.5,
+            "exposurePct": 20.275092081031307,
+            "skippedFills": 0,
+            "signals": 39,
+            "endingEquity": 9373.603425712876,
+            "costPerSide": 0.0025
+          }
+        },
+        "ZECUSDT": {
+          "development": {
+            "netReturnPct": -1.7346398365856275,
+            "trades": 85,
+            "winRatePct": 29.411764705882355,
+            "profitFactor": 0.9303987385182058,
+            "meanR": -0.033178252361957754,
+            "maxDrawdownPct": 7.869382771353564,
+            "stops": 75,
+            "medianHoldingHours": 16.75,
+            "exposurePct": 22.14611872146119,
+            "skippedFills": 0,
+            "signals": 85,
+            "endingEquity": 9826.536016341437,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": 10.966845549420267,
+            "trades": 31,
+            "winRatePct": 35.483870967741936,
+            "profitFactor": 2.1883181195429287,
+            "meanR": 0.6900373126875555,
+            "maxDrawdownPct": 4.032874973335606,
+            "stops": 27,
+            "medianHoldingHours": 14.5,
+            "exposurePct": 17.16160220994475,
+            "skippedFills": 0,
+            "signals": 31,
+            "endingEquity": 11096.684554942027,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": 9.32771114240165,
+            "trades": 31,
+            "winRatePct": 35.483870967741936,
+            "profitFactor": 2.0109522666230997,
+            "meanR": 0.5918232149749089,
+            "maxDrawdownPct": 4.0050208336457,
+            "stops": 27,
+            "medianHoldingHours": 14.5,
+            "exposurePct": 17.16160220994475,
+            "skippedFills": 0,
+            "signals": 31,
+            "endingEquity": 10932.771114240164,
+            "costPerSide": 0.0025
+          }
+        }
+      },
+      "qualified": false
+    },
+    {
+      "config": {
+        "name": "D1_1h_recovery",
+        "setup": "recovery",
+        "interval": "1h",
+        "trend": "recover",
+        "lookback": 8,
+        "stop_bars": 8,
+        "min_atr": 1.5,
+        "trail_atr": 3.5,
+        "exit_bars": 12,
+        "risk_interval": "1h",
+        "max_price_stop": 0.08,
+        "max_atr": 5.0
+      },
+      "metrics": {
+        "BTCUSDT": {
+          "development": {
+            "netReturnPct": -2.9656620736057793,
+            "trades": 34,
+            "winRatePct": 29.411764705882355,
+            "profitFactor": 0.5866356314145446,
+            "meanR": -0.17526039619795086,
+            "maxDrawdownPct": 5.129656117788685,
+            "stops": 19,
+            "medianHoldingHours": 18.0,
+            "exposurePct": 9.078196347031964,
+            "skippedFills": 0,
+            "signals": 34,
+            "endingEquity": 9703.433792639422,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": 0.17500948608510924,
+            "trades": 17,
+            "winRatePct": 29.411764705882355,
+            "profitFactor": 1.0392549842335561,
+            "meanR": 0.025821410387249055,
+            "maxDrawdownPct": 2.3270975432364813,
+            "stops": 13,
+            "medianHoldingHours": 17.0,
+            "exposurePct": 8.690147329650092,
+            "skippedFills": 0,
+            "signals": 17,
+            "endingEquity": 10017.500948608511,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -1.033239700317723,
+            "trades": 17,
+            "winRatePct": 29.411764705882355,
+            "profitFactor": 0.7762322182218305,
+            "meanR": -0.11844906205628751,
+            "maxDrawdownPct": 2.56923049176326,
+            "stops": 13,
+            "medianHoldingHours": 17.0,
+            "exposurePct": 8.690147329650092,
+            "skippedFills": 0,
+            "signals": 17,
+            "endingEquity": 9896.676029968228,
+            "costPerSide": 0.0025
+          }
+        },
+        "ZECUSDT": {
+          "development": {
+            "netReturnPct": 1.7556090306148686,
+            "trades": 33,
+            "winRatePct": 36.36363636363637,
+            "profitFactor": 1.2330953687527524,
+            "meanR": 0.11084187056295079,
+            "maxDrawdownPct": 3.1589812178131207,
+            "stops": 16,
+            "medianHoldingHours": 18.0,
+            "exposurePct": 8.958333333333334,
+            "skippedFills": 0,
+            "signals": 33,
+            "endingEquity": 10175.560903061487,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -2.254590994876493,
+            "trades": 14,
+            "winRatePct": 35.714285714285715,
+            "profitFactor": 0.37323660651982987,
+            "meanR": -0.3240601417800701,
+            "maxDrawdownPct": 3.55071081641368,
+            "stops": 11,
+            "medianHoldingHours": 13.25,
+            "exposurePct": 5.85865561694291,
+            "skippedFills": 0,
+            "signals": 14,
+            "endingEquity": 9774.540900512351,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -2.4967368184317995,
+            "trades": 14,
+            "winRatePct": 28.57142857142857,
+            "profitFactor": 0.31408368344006404,
+            "meanR": -0.35956683011448415,
+            "maxDrawdownPct": 3.6273111924994246,
+            "stops": 11,
+            "medianHoldingHours": 13.25,
+            "exposurePct": 5.85865561694291,
+            "skippedFills": 0,
+            "signals": 14,
+            "endingEquity": 9750.32631815682,
+            "costPerSide": 0.0025
+          }
+        }
+      },
+      "qualified": false
+    },
+    {
+      "config": {
+        "name": "D2_15m_recovery",
+        "setup": "recovery",
+        "interval": "15min",
+        "trend": "recover",
+        "lookback": 12,
+        "stop_bars": 12,
+        "min_atr": 1.5,
+        "trail_atr": 3.5,
+        "exit_bars": 12,
+        "risk_interval": "1h",
+        "max_price_stop": 0.08,
+        "max_atr": 5.0
+      },
+      "metrics": {
+        "BTCUSDT": {
+          "development": {
+            "netReturnPct": -16.400875433236028,
+            "trades": 144,
+            "winRatePct": 24.305555555555554,
+            "profitFactor": 0.54359486444949,
+            "meanR": -0.24560857082170834,
+            "maxDrawdownPct": 17.738475996523103,
+            "stops": 102,
+            "medianHoldingHours": 13.125,
+            "exposurePct": 29.126712328767123,
+            "skippedFills": 0,
+            "signals": 144,
+            "endingEquity": 8359.912456676397,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -4.454761818362241,
+            "trades": 60,
+            "winRatePct": 26.666666666666668,
+            "profitFactor": 0.7582596396871407,
+            "meanR": -0.1472158551727082,
+            "maxDrawdownPct": 7.494323681764352,
+            "stops": 42,
+            "medianHoldingHours": 9.875,
+            "exposurePct": 24.18853591160221,
+            "skippedFills": 0,
+            "signals": 60,
+            "endingEquity": 9554.523818163776,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -7.745285384591083,
+            "trades": 60,
+            "winRatePct": 25.0,
+            "profitFactor": 0.5842697757907217,
+            "meanR": -0.2650971069832617,
+            "maxDrawdownPct": 9.592194518132521,
+            "stops": 42,
+            "medianHoldingHours": 9.875,
+            "exposurePct": 24.18853591160221,
+            "skippedFills": 0,
+            "signals": 60,
+            "endingEquity": 9225.471461540892,
+            "costPerSide": 0.0025
+          }
+        },
+        "ZECUSDT": {
+          "development": {
+            "netReturnPct": 14.526198713440142,
+            "trades": 135,
+            "winRatePct": 33.33333333333333,
+            "profitFactor": 1.4335167340823112,
+            "meanR": 0.21152621512703185,
+            "maxDrawdownPct": 13.100012515759344,
+            "stops": 84,
+            "medianHoldingHours": 10.25,
+            "exposurePct": 27.825342465753426,
+            "skippedFills": 0,
+            "signals": 135,
+            "endingEquity": 11452.619871344014,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -4.5430640832818225,
+            "trades": 58,
+            "winRatePct": 20.689655172413794,
+            "profitFactor": 0.7351872305434898,
+            "meanR": -0.15435576564484343,
+            "maxDrawdownPct": 7.911194572908374,
+            "stops": 39,
+            "medianHoldingHours": 10.25,
+            "exposurePct": 19.08954880294659,
+            "skippedFills": 0,
+            "signals": 58,
+            "endingEquity": 9545.693591671818,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -5.955665589735892,
+            "trades": 58,
+            "winRatePct": 20.689655172413794,
+            "profitFactor": 0.6564234967483322,
+            "meanR": -0.20635241497964776,
+            "maxDrawdownPct": 7.985847857458158,
+            "stops": 39,
+            "medianHoldingHours": 10.25,
+            "exposurePct": 19.08954880294659,
+            "skippedFills": 0,
+            "signals": 58,
+            "endingEquity": 9404.433441026411,
+            "costPerSide": 0.0025
+          }
+        }
+      },
+      "qualified": false
+    },
+    {
+      "config": {
+        "name": "E1_4h_ema_reclaim",
+        "setup": "ema",
+        "interval": "4h",
+        "trend": "strict",
+        "lookback": 0,
+        "stop_bars": 6,
+        "min_atr": 2,
+        "trail_atr": 4,
+        "exit_bars": 15,
+        "risk_interval": "4h",
+        "max_price_stop": 0.08,
+        "max_atr": 5.0
+      },
+      "metrics": {
+        "BTCUSDT": {
+          "development": {
+            "netReturnPct": 3.051011504959522,
+            "trades": 21,
+            "winRatePct": 28.57142857142857,
+            "profitFactor": 1.5252402495393822,
+            "meanR": 0.2978857324405996,
+            "maxDrawdownPct": 3.4624762693781572,
+            "stops": 12,
+            "medianHoldingHours": 76.0,
+            "exposurePct": 20.662100456621005,
+            "skippedFills": 0,
+            "signals": 21,
+            "endingEquity": 10305.101150495952,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": 1.711805417363288,
+            "trades": 7,
+            "winRatePct": 57.14285714285714,
+            "profitFactor": 2.7878220409785155,
+            "meanR": 0.4883014318177225,
+            "maxDrawdownPct": 1.534593528692781,
+            "stops": 6,
+            "medianHoldingHours": 158.0,
+            "exposurePct": 20.39594843462247,
+            "skippedFills": 0,
+            "signals": 7,
+            "endingEquity": 10171.180541736328,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": 1.3491457720788302,
+            "trades": 7,
+            "winRatePct": 57.14285714285714,
+            "profitFactor": 2.3529941496312117,
+            "meanR": 0.3856568110345033,
+            "maxDrawdownPct": 1.5319771578253027,
+            "stops": 6,
+            "medianHoldingHours": 158.0,
+            "exposurePct": 20.39594843462247,
+            "skippedFills": 0,
+            "signals": 7,
+            "endingEquity": 10134.914577207883,
+            "costPerSide": 0.0025
+          }
+        },
+        "ZECUSDT": {
+          "development": {
+            "netReturnPct": 1.949893765234889,
+            "trades": 9,
+            "winRatePct": 33.33333333333333,
+            "profitFactor": 1.8847320044323284,
+            "meanR": 0.43668410971126925,
+            "maxDrawdownPct": 1.9819446943355825,
+            "stops": 3,
+            "medianHoldingHours": 95.0,
+            "exposurePct": 13.093607305936073,
+            "skippedFills": 0,
+            "signals": 9,
+            "endingEquity": 10194.989376523488,
+            "costPerSide": 0.0015
+          },
+          "validation": {
+            "netReturnPct": -0.9817179443612267,
+            "trades": 7,
+            "winRatePct": 28.57142857142857,
+            "profitFactor": 0.5439236834012919,
+            "meanR": -0.2793134082651906,
+            "maxDrawdownPct": 1.7652120082817115,
+            "stops": 4,
+            "medianHoldingHours": 55.75,
+            "exposurePct": 10.209484346224677,
+            "skippedFills": 0,
+            "signals": 7,
+            "endingEquity": 9901.828205563877,
+            "costPerSide": 0.0015
+          },
+          "validationStress": {
+            "netReturnPct": -1.0453623877088258,
+            "trades": 7,
+            "winRatePct": 28.57142857142857,
+            "profitFactor": 0.516044973803627,
+            "meanR": -0.29777989272479444,
+            "maxDrawdownPct": 1.7440790391333714,
+            "stops": 4,
+            "medianHoldingHours": 55.75,
+            "exposurePct": 10.209484346224677,
+            "skippedFills": 0,
+            "signals": 7,
+            "endingEquity": 9895.463761229117,
+            "costPerSide": 0.0025
+          }
+        }
+      },
+      "qualified": false
+    }
+  ],
+  "selected": "E1_4h_ema_reclaim",
+  "passedSelection": false,
+  "selectionRule": "maximize worst net return across development and validation on both assets among qualifying candidates; otherwise report least-bad candidate only, no promotion"
+}

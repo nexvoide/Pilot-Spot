@@ -1,23 +1,26 @@
+import { intradaySetups, isIntradaySetup } from "../src/features/technical-analysis/intraday-paper.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { MarketCandle } from "../src/lib/binance/types.js";
 import { metalMarkets } from "../shared/terminal-markets.js";
 import {
-  buildTradePlan,
   intervalNames,
   priceText,
   studyMarket,
-  updateTrackedTradeStop,
   type TechnicalStudy,
   type TerminalInterval,
   type TrackedTrade,
+  type StopAnchorKind,
 } from "../src/features/technical-analysis/engine.js";
+import { buildPaperTradePlan, updatePaperTradeStop, researchAssets, researchHistoryLimit, researchSetup } from "../src/features/technical-analysis/paper-strategy.js";
 import { ApiError } from "./errors.js";
 import { MarketDataService } from "./market-data-service.js";
 import { MetalsDataService } from "./metals-data.js";
 import { redis } from "./wallet-storage.js";
 import { deliverWhatsAppMessage } from "./wallet-alerts.js";
 import { getTechnicalAlertSettings } from "./technical-alert-settings.js";
+import { getTechnicalEvents } from "./event-calendar.js";
+import { entryEventRisk, type CalendarResult } from "../shared/market-calendar.js";
 
 const LOCK_KEY = "spot-ladder:technical-alerts:lock:v1";
 const STATE_KEY = "spot-ladder:technical-alerts:state:v1";
@@ -39,6 +42,8 @@ const setupSchema = z.enum([
   "Failed Support",
   "Resistance Reversal",
   "Tracked Trade",
+  "Research EMA Reclaim",
+  ...intradaySetups,
 ]);
 const intervalSchema = z.enum(["5m", "15m", "1h", "4h", "1d"]);
 const tradeSchema = z.object({
@@ -53,6 +58,8 @@ const tradeSchema = z.object({
   openedAt: z.number().int().positive(),
   stopTimeframe: intervalSchema.optional(),
   entryReference: z.number().positive().optional(),
+  researchHighest: z.number().positive().optional(),
+  researchTrailClosedAt: z.number().int().positive().optional(),
 });
 const pairStateSchema = z.object({
   subscriptionId: z.string().optional(),
@@ -112,6 +119,17 @@ function pairName(symbol: string): string {
   return symbol.replace(/USDT$/, "/USDT");
 }
 
+type IndicatorSnapshot = Pick<TechnicalStudy, "rsi" | "ema7" | "ema21" | "ema50" | "relativeVolume" | "volumeAvailable">;
+
+function formatIndicators(study?: IndicatorSnapshot): string[] {
+  if (!study || ![study.rsi, study.ema7, study.ema21, study.ema50].every(v => typeof v === "number" && Number.isFinite(v))) return [];
+  return [
+    `📈 15m RSI(14): ${study.rsi!.toFixed(1)} (35/50/65)`,
+    `📐 15m EMA7/21/50: ${priceText(study.ema7)} / ${priceText(study.ema21)} / ${priceText(study.ema50)}`,
+    `📊 15m Relative Volume: ${study.volumeAvailable && study.relativeVolume !== null && Number.isFinite(study.relativeVolume) ? `${study.relativeVolume.toFixed(2)}×` : "unavailable"}`,
+  ];
+}
+
 export function formatTechnicalBuyAlert(input: {
   symbol: string;
   timeframe: TerminalInterval;
@@ -123,29 +141,36 @@ export function formatTechnicalBuyAlert(input: {
   stop: number;
   stopTimeframe?: TerminalInterval;
   stopSweepAt?: number;
+  stopAnchorAt?: number;
+  stopAnchorKind?: StopAnchorKind;
   setup: string;
-  score: number;
+  score?: number;
   reason: string;
   strong: boolean;
   detectedAt: Date;
+  indicators?: IndicatorSnapshot;
 }): string {
   return [
     input.strong
       ? "🟢 *CANDLELINE — STRONG BUY SIGNAL*"
       : "🟢 *CANDLELINE — BUY SIGNAL*",
     "",
+    "🧪 Paper-test signal · strategy not validated for live trading",
     `🪙 *Pair: ${pairName(input.symbol)}*`,
     `💰 *Entry Price: ${priceText(input.entry)}*`,
-    `🛑 *Stop Loss: ${priceText(input.stop)}${input.stopTimeframe ? ` (${intervalNames[input.stopTimeframe]} sweep)` : ""}*`,
+    `🛑 *Stop Loss: ${priceText(input.stop)}${isIntradaySetup(input.setup) ? " (15m base + 1H ATR)" : input.stopTimeframe ? ` (${intervalNames[input.stopTimeframe]} ${input.stopAnchorKind === "swing" ? "swing low" : input.stopAnchorKind === "base" ? "base low" : input.stopAnchorKind === "sweep" || input.stopSweepAt !== undefined ? "sweep" : "structure"})` : ""}*`,
     `📏 Stop Distance: ${((input.entry - input.stop) / input.entry * 100).toFixed(2)}% of entry price`,
     ...(input.referenceLevel !== undefined ? [`🎯 Trigger Level: ${priceText(input.referenceLevel)}`] : []),
     "",
     `📊 Strategy: ${input.setup}`,
-    `⭐ Setup Score: ${input.score}/100`,
+    ...(input.score !== undefined ? [`⭐ Setup Score: ${input.score}/100`] : []),
     `⏱️ Timeframe: ${intervalNames[input.timeframe]}${input.triggerTimeframe && input.triggerTimeframe !== input.timeframe ? ` setup · ${intervalNames[input.triggerTimeframe]} trigger` : ""}`,
+    ...(input.setup === researchSetup ? ["✅ Confirmation: 1 completed 4H EMA50 reclaim"] : []),
+    ...(isIntradaySetup(input.setup) ? ["✅ Confirmation: 1 fresh closed 15m setup · 1H context · 4H filter"] : []),
     ...(input.confirmationBars !== undefined ? [`✅ Confirmation: ${input.confirmationBars === 1 ? "Early · 1 decisive closed 15m candle" : "Standard · 2 closed 15m candles"}`] : []),
     ...(input.signalClosedAt !== undefined ? [`🕯️ Candle Closed: ${formatTime(new Date(input.signalClosedAt + 1))}`] : []),
-    ...(input.stopSweepAt !== undefined ? [`🛡️ Sweep Candle Closed: ${formatTime(new Date(input.stopSweepAt + 1))}`] : []),
+    ...(input.stopAnchorAt !== undefined || input.stopSweepAt !== undefined ? [`🛡️ ${input.stopAnchorKind === "swing" ? "Swing" : input.stopAnchorKind === "base" ? "Base" : "Sweep"} Candle Closed: ${formatTime(new Date((input.stopAnchorAt ?? input.stopSweepAt!) + 1))}`] : []),
+    ...formatIndicators(input.indicators),
     "",
     `📝 Reason: ${input.reason}`,
     `🕒 Time: ${formatTime(input.detectedAt)}`,
@@ -163,6 +188,7 @@ export function formatTechnicalSellAlert(input: {
   score?: number;
   signalClosedAt?: number;
   referenceLevel?: number;
+  indicators?: IndicatorSnapshot;
 }): string {
   const heading =
     input.reason === "SL hit"
@@ -175,6 +201,7 @@ export function formatTechnicalSellAlert(input: {
   return [
     heading,
     "",
+    "🧪 Paper-test signal · strategy not validated for live trading",
     `🪙 *Pair: ${pairName(input.symbol)}*`,
     `💰 *Current Price: ${priceText(input.price)}*`,
     ...(input.reason === "SL hit" && input.stop !== undefined ? [`🛑 *Stop Loss: ${priceText(input.stop)}*`] : []),
@@ -184,6 +211,7 @@ export function formatTechnicalSellAlert(input: {
     ...(input.setup ? [`📊 Strategy: ${input.setup}`] : []),
     ...(input.score !== undefined ? [`⭐ Setup Score: ${input.score}/100`] : []),
     ...(input.signalClosedAt !== undefined ? [`🕯️ Candle Closed: ${formatTime(new Date(input.signalClosedAt + 1))}`] : []),
+    ...formatIndicators(input.indicators),
     detail,
     `🕒 Time: ${formatTime(input.detectedAt)}`,
   ].join("\n");
@@ -206,6 +234,7 @@ async function getLivePrice(symbol: string): Promise<number> {
 async function getStudies(
   symbol: string,
   now: number,
+  researchHistory = researchAssets.has(symbol),
 ): Promise<{
   price: number;
   studies: Partial<Record<TerminalInterval, TechnicalStudy>>;
@@ -218,7 +247,7 @@ async function getStudies(
             .getCandles(symbol, interval)
             .then((result) => (result as { candles: MarketCandle[] }).candles)
         : market
-            .getKlines(symbol, interval, SCAN_LIMIT)
+            .getKlines(symbol, interval, researchHistory && interval === "4h" ? researchHistoryLimit : researchAssets.has(symbol) && interval !== "5m" ? 301 : SCAN_LIMIT)
             .then((result) => result.candles),
   );
   const datasets = await Promise.all(candlePromises);
@@ -229,6 +258,7 @@ async function getStudies(
     SCAN_INTERVALS.map((interval, index) => [
       interval,
       studyMarket(datasets[index], interval, now, {
+        computeVisuals: false,
         volumeAvailable: true,
         sessionBars: isMetal,
       }),
@@ -238,7 +268,7 @@ async function getStudies(
 }
 
 function newBuyTrade(
-  plan: ReturnType<typeof buildTradePlan>,
+  plan: ReturnType<typeof buildPaperTradePlan>,
   now: number,
 ): TrackedTrade {
   if (
@@ -264,11 +294,12 @@ function newBuyTrade(
     stopTimeframe: plan.stopTimeframe,
     entryReference: plan.referenceLevel,
     openedAt: now,
+    ...(plan.strategyMode ? { researchHighest: plan.entry, researchTrailClosedAt: plan.signalClosedAt } : {}),
   };
 }
 
 function signalKey(
-  plan: ReturnType<typeof buildTradePlan>,
+  plan: ReturnType<typeof buildPaperTradePlan>,
   studies: Partial<Record<TerminalInterval, TechnicalStudy>>,
 ): string | null {
   if (
@@ -299,7 +330,8 @@ function closePosition(
   price: number,
   reason: "Market reversal" | "Structural breakdown" | "SL hit",
   now: number,
-  plan?: ReturnType<typeof buildTradePlan>,
+  plan?: ReturnType<typeof buildPaperTradePlan>,
+  indicators?: IndicatorSnapshot,
 ): { next: PairState; event: SignalEvent } {
   return {
     next: { lastSignalKey: key, lastExitAt: now, lastExitLevel: plan?.referenceLevel ?? trade.entryReference ?? trade.entry, trade: null },
@@ -313,11 +345,12 @@ function closePosition(
         reason,
         detectedAt: new Date(now),
         timeframe: reason === "SL hit" ? trade.stopTimeframe ?? trade.timeframe : plan?.timeframe ?? trade.timeframe,
-        ...(reason === "SL hit" ? { stop: trade.stop } : {
+        ...(reason === "SL hit" ? { stop: trade.stop, ...(trade.setup === researchSetup || isIntradaySetup(trade.setup) ? { setup: trade.setup } : {}) } : {
           setup: plan?.setup ?? undefined,
           score: plan?.quality ?? undefined,
           signalClosedAt: plan?.signalClosedAt,
           referenceLevel: plan?.referenceLevel,
+          indicators,
         }),
       }),
     },
@@ -339,6 +372,7 @@ async function inspectSymbol(
   symbol: string,
   previous: PairState | undefined,
   now: number,
+  calendar: () => Promise<CalendarResult | undefined>,
 ): Promise<{ next: PairState; event?: SignalEvent }> {
   // The trade stored in Redis is the lifecycle state; a bearish chart alone
   // does not imply that a spot position exists.
@@ -354,25 +388,20 @@ async function inspectSymbol(
     if (livePrice <= trade.stop) {
       return stopPosition(symbol, trade, livePrice, now);
     }
-    const { studies, price } = await getStudies(symbol, now);
+    const { studies, price } = await getStudies(symbol, now, trade.setup === researchSetup);
     if (price <= trade.stop) return stopPosition(symbol, trade, price, now);
-    const updatedTrade = updateTrackedTradeStop(
-      trade,
-      studies["15m"],
-      price,
-      now,
-    );
+    const updatedTrade = updatePaperTradeStop(trade, studies, price, now);
     if (price <= updatedTrade.stop) {
       return stopPosition(symbol, updatedTrade, price, now);
     }
-    const plan = buildTradePlan(studies, price, true, updatedTrade);
+    const plan = buildPaperTradePlan(symbol, studies, price, true, updatedTrade, undefined, now);
     if (plan.status === "sell") {
       const key = signalKey(plan, studies);
       // Never silently retire a position when its exit evidence is incomplete.
       // Keep monitoring the updated protective stop and retry the analysis.
       if (key) {
         return closePosition(
-          symbol, updatedTrade, key, price, mapSellReason(plan.setup), now, plan,
+          symbol, updatedTrade, key, price, mapSellReason(plan.setup), now, plan, plan.strategyMode === "research-e1" ? undefined : studies["15m"],
         );
       }
     }
@@ -384,13 +413,18 @@ async function inspectSymbol(
   const reentry = previous?.lastExitAt !== undefined
     ? { lastExitAt: previous.lastExitAt, lastExitLevel: previous.lastExitLevel }
     : undefined;
-  const plan = buildTradePlan(studies, price, true, null, reentry);
+  const plan = buildPaperTradePlan(symbol, studies, price, true, null, reentry, now);
   const waiting = { next: { ...remembered, trade: null } };
   // Flat: only an actionable BUY can open a virtual spot position.
   if (plan.status !== "buy" && plan.status !== "strong-buy") return waiting;
 
-  if (plan.triggerTimeframe !== "15m" || plan.stopTimeframe !== "15m" || plan.stopSweepAt === undefined
-    || (plan.confirmationBars !== 1 && plan.confirmationBars !== 2)
+  const validConfirmation = plan.strategyMode === "research-e1"
+    ? plan.setup === researchSetup && plan.timeframe === "4h" && plan.triggerTimeframe === "4h" && plan.stopTimeframe === "4h"
+    : plan.strategyMode === "research-i2"
+      ? isIntradaySetup(plan.setup) && plan.timeframe === "15m" && plan.triggerTimeframe === "15m" && plan.stopTimeframe === "1h"
+      : plan.triggerTimeframe === "15m" && (plan.stopTimeframe === "15m" || plan.stopTimeframe === "1h")
+      && plan.stopTimeframe === plan.timeframe && (plan.confirmationBars === 1 || plan.confirmationBars === 2);
+  if (!validConfirmation || plan.stopAnchorAt === undefined || plan.stopAnchorKind === undefined
     || plan.setupClosedAt === undefined || plan.signalClosedAt === undefined) return waiting;
   const key = signalKey(plan, studies);
   const closedAt = plan.signalClosedAt ?? (plan.timeframe ? studies[plan.triggerTimeframe ?? plan.timeframe]?.closedAt : null);
@@ -401,7 +435,17 @@ async function inspectSymbol(
   if (previous?.lastExitAt !== undefined && (closedAt <= previous.lastExitAt || plan.setupClosedAt <= previous.lastExitAt))
     return waiting;
 
-  const nextTrade = newBuyTrade(plan, now);
+  // Lazy, shared official-calendar request for new entries only. Unknown
+  // coverage is disclosed, never interpreted as absence of event risk.
+  const eventCalendar = await calendar();
+  if (entryEventRisk(eventCalendar, Date.now())) return waiting;
+  const newsNote = eventCalendar?.status === "live" ? "Selected scheduled releases checked" : "Limited or unavailable schedule coverage; review event risk";
+  const finalPlan = plan.strategyMode
+    ? buildPaperTradePlan(symbol, studies, await getLivePrice(symbol), true, null, reentry, Date.now())
+    : plan;
+  if (finalPlan.status !== "buy" && finalPlan.status !== "strong-buy") return waiting;
+  if (finalPlan.signalClosedAt !== plan.signalClosedAt) return waiting;
+  const nextTrade = newBuyTrade(finalPlan, plan.strategyMode ? Date.now() : now);
   return {
     next: { ...remembered, lastSignalKey: key, trade: nextTrade },
     event: {
@@ -419,11 +463,14 @@ async function inspectSymbol(
         stop: nextTrade.stop,
         stopTimeframe: nextTrade.stopTimeframe,
         stopSweepAt: plan.stopSweepAt,
+        stopAnchorAt: plan.stopAnchorAt,
+        stopAnchorKind: plan.stopAnchorKind,
         setup: nextTrade.setup,
-        score: plan.quality ?? 0,
-        reason: plan.explanation,
+        score: plan.quality ?? undefined,
+        reason: `${plan.explanation} 📅 ${newsNote}.`,
         strong: plan.status === "strong-buy",
-        detectedAt: new Date(now),
+        indicators: plan.strategyMode === "research-e1" ? undefined : studies["15m"],
+        detectedAt: new Date(nextTrade.openedAt),
       }),
     },
   };
@@ -462,6 +509,18 @@ export async function runTechnicalAlerts(): Promise<{
     const nextState: State = { ...state };
     const events: QueuedAlert[] = [];
     let failed = 0;
+    let calendarRequest: Promise<CalendarResult | undefined> | undefined;
+    const calendar = () => {
+      if (!calendarRequest) {
+        // Limit time spent waiting for news in the minute worker; stop
+        // processing must not depend on an external calendar.
+        calendarRequest = new Promise(resolve => {
+          const timer = setTimeout(() => resolve(undefined), 3000);
+          void getTechnicalEvents().then(value => { clearTimeout(timer); resolve(value); }, () => { clearTimeout(timer); resolve(undefined); });
+        });
+      }
+      return calendarRequest;
+    };
     const results = await Promise.allSettled(
       symbols.map((symbol) =>
         inspectSymbol(
@@ -470,6 +529,7 @@ export async function runTechnicalAlerts(): Promise<{
             ? state[symbol]
             : undefined,
           Date.now(),
+          calendar,
         ),
       ),
     );

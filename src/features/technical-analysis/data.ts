@@ -1,3 +1,4 @@
+import { researchAssets, researchHistoryLimit } from "./paper-strategy";
 import { useEffect, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -13,7 +14,8 @@ export interface TapeTrade { id: number; price: number; quantity: number; time: 
 const tradesSchema = z.object({ symbol: z.string(), trades: z.array(z.object({ id: z.number(), price: z.number().positive(), quantity: z.number().nonnegative(), time: z.number(), side: z.enum(['buy', 'sell']) })) });
 const derivativeSchema = z.object({ symbol: z.string(), fundingRate: z.number().finite(), markPrice: z.number().positive(), openInterestValue: z.number().nonnegative(), asOf: z.number(), source: z.string() });
 const sourceState = z.enum(['live', 'cached', 'verified', 'unavailable']);
-const eventsSchema = z.object({ events: z.array(z.object({ id: z.string(), name: z.string(), time: z.number(), source: z.string(), verifiedAt: z.number(), provider: z.enum(['BLS', 'Federal Reserve']).optional(), provenance: sourceState.optional() })), asOf: z.number(), coverage: z.string(), status: z.enum(['live', 'partial', 'backup', 'unavailable']), sources: z.array(z.object({ id: z.string(), name: z.string(), url: z.string(), state: sourceState, checkedAt: z.number(), verifiedAt: z.number().nullable() })) });
+const eventSchema = z.object({ id: z.string(), name: z.string(), time: z.number(), source: z.string(), verifiedAt: z.number(), provider: z.enum(['BLS', 'Federal Reserve']).optional(), provenance: sourceState.optional() });
+const eventsSchema = z.object({ events: z.array(eventSchema), recentEvents: z.array(eventSchema).optional(), asOf: z.number(), coverage: z.string(), status: z.enum(['live', 'partial', 'backup', 'unavailable']), sources: z.array(z.object({ id: z.string(), name: z.string(), url: z.string(), state: sourceState, checkedAt: z.number(), verifiedAt: z.number().nullable() })) });
 const metalsStatusSchema = z.object({ configured: z.boolean(), provider: z.literal('Binance Futures'), refreshSeconds: z.number() });
 const metalQuoteSchema = z.object({ symbol: z.string(), price: z.number().positive(), highPrice: z.number().positive(), lowPrice: z.number().positive(), priceChangePercent: z.number().nullable(), sourceTime: z.number().nullable(), isMarketOpen: z.boolean().nullable() });
 export interface TerminalTicker { symbol: string; price: number; highPrice: number; lowPrice: number; priceChangePercent: number | null; quoteVolume?: number; tradeCount?: number; sourceTime?: number | null; isMarketOpen?: boolean | null }
@@ -32,7 +34,7 @@ export function useTerminalMarket(symbol: string) {
   const feedEnabled = true;
   const queries = useQueries({ queries: terminalIntervals.map((interval) => ({
     queryKey: candleKey(symbol, interval), queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const path = isMetal ? `/api/technical/metals/candles?symbol=${symbol}&interval=${interval}` : `/api/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=650`;
+      const path = isMetal ? `/api/technical/metals/candles?symbol=${symbol}&interval=${interval}` : `/api/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=${researchAssets.has(symbol) && interval === "4h" ? researchHistoryLimit : 650}`;
       const response = candlesSchema.parse(await request(path, signal));
       if (response.symbol !== symbol) throw new Error('The response did not match the selected coin.');
       return response;
@@ -89,7 +91,7 @@ export function useTerminalStream(symbol: string) {
             client.setQueryData<z.infer<typeof candlesSchema>>(candleKey(symbol, k.i), (prev) => {
               if (!prev) return prev;
               const merged = new Map(prev.candles.map((c) => [c.openTime, c])); merged.set(candle.data.openTime, candle.data);
-              return { ...prev, candles: [...merged.values()].sort((a, b) => a.openTime - b.openTime).slice(-650) };
+              return { ...prev, candles: [...merged.values()].sort((a, b) => a.openTime - b.openTime).slice(-(researchAssets.has(symbol) && k.i === "4h" ? researchHistoryLimit : 650)) };
             });
           }
         } catch { /* Invalid events never become prices or signals. */ }

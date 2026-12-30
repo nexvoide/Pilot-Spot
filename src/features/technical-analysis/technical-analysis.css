@@ -130,6 +130,7 @@
 .ta-chart-caption { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .7rem; padding: .75rem .9rem; border-top: 1px solid #26303d; color: #6e819c; font-size: .75rem; }
 .ta-chart-caption > span:nth-child(2) { display: flex; align-items: center; gap: .45rem; }
 .ta-chart-caption i { display: inline-block; width: .7rem; height: 2px; margin-left: .35rem; background: #b296ff; }
+.ta-chart-caption .ta-legend-medium { background: #ec86bc; }
 .ta-chart-caption .ta-legend-slow { background: #e3b96a; }
 .ta-chart-caption .ta-legend-zone { height: .45rem; background: #31d8ab65; }
 .ta-chart-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .9rem; min-height: 490px; padding: 2rem; background: repeating-linear-gradient(0deg, transparent, transparent 69px, #24304045 70px), repeating-linear-gradient(90deg, transparent, transparent 99px, #24304045 100px); text-align: center; }

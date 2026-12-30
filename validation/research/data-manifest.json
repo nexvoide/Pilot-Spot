@@ -1,0 +1,22 @@
+[
+  {
+    "symbol": "BTCUSDT",
+    "rows": 75744,
+    "start": "1730419200000",
+    "endExclusive": 1798588800000,
+    "checkedOverlapBars": 2112,
+    "sha256": "212e978d89416ea5f3fb6c6fd54a107cf35428e5955202fa9ae6f17c017dc7cc",
+    "sourceArchive": "https://data.binance.vision/data/spot/monthly/klines/",
+    "sourceREST": "https://data-api.binance.vision/api/v3/klines"
+  },
+  {
+    "symbol": "ZECUSDT",
+    "rows": 75744,
+    "start": "1730419200000",
+    "endExclusive": 1798588800000,
+    "checkedOverlapBars": 2112,
+    "sha256": "95520a89d9fb6f0f0878bb253b16f6b1b4bdf518074ab5e16751d7604131e558",
+    "sourceArchive": "https://data.binance.vision/data/spot/monthly/klines/",
+    "sourceREST": "https://data-api.binance.vision/api/v3/klines"
+  }
+]

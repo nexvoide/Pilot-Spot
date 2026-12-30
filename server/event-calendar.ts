@@ -1,3 +1,4 @@
+import { entryEventWindowMs } from "../shared/market-calendar.js";
 import type {
   CalendarResult,
   CalendarSource,
@@ -25,9 +26,9 @@ const months = [
   "november",
   "december",
 ];
-function upcoming(events: MarketEvent[], now: number) {
+function covered(events: MarketEvent[], now: number) {
   return events
-    .filter((e) => e.time > now && e.time < now + horizon)
+    .filter((e) => e.time >= now - entryEventWindowMs && e.time < now + horizon)
     .sort((a, b) => a.time - b.time);
 }
 function validUtc(
@@ -75,7 +76,7 @@ export function easternUtc(
 }
 export function parseBlsEvents(text: string, now: number): MarketEvent[] {
   const unfolded = text.replace(/\r?\n[ \t]/g, "");
-  return upcoming(
+  return covered(
     [...unfolded.matchAll(/BEGIN:VEVENT([\s\S]*?)END:VEVENT/g)].flatMap(
       (match) => {
         const block = match[1];
@@ -161,7 +162,7 @@ export function parseFedMonth(
   const blocks = html
     .split(/<div[^>]*class=["'][^"']*\bpanel-body\b[^"']*["'][^>]*>/i)
     .slice(1);
-  return upcoming(
+  return covered(
     blocks.flatMap((block) => {
       if (!/<p>\s*FOMC Meeting\s*<\/p>/i.test(block)) return [];
       const field = (name: string) =>
@@ -219,11 +220,10 @@ export class EventCalendarService {
   ) {}
   async getEvents(): Promise<CalendarResult> {
     const now = this.now();
-    if (this.response && this.response.expiresAt > now)
-      return {
-        ...this.response.value,
-        events: upcoming(this.response.value.events, now),
-      };
+    if (this.response && this.response.expiresAt > now) {
+      const kept = covered([...this.response.value.events, ...(this.response.value.recentEvents ?? [])], now);
+      return { ...this.response.value, events: kept.filter(e=>e.time>now), recentEvents: kept.filter(e=>e.time<=now) };
+    }
     if (this.pending) return this.pending;
     this.pending = this.load(now)
       .then((value) => {
@@ -305,7 +305,7 @@ export class EventCalendarService {
           );
           const saved = this.lastGood.get(spec.id);
           if (saved && now - saved.verifiedAt < 86400000) {
-            events = upcoming(saved.events, now).map((e) => ({
+            events = covered(saved.events, now).map((e) => ({
               ...e,
               provenance: "cached",
             }));
@@ -315,7 +315,7 @@ export class EventCalendarService {
             events =
               now >= snapshotVerifiedAt &&
               now - snapshotVerifiedAt <= snapshotMaxAge
-                ? upcoming(verifiedSchedule, now).filter(
+                ? covered(verifiedSchedule, now).filter(
                     (e) =>
                       e.provider === spec.provider &&
                       (spec.provider === "BLS" ||
@@ -356,7 +356,8 @@ export class EventCalendarService {
             ? "backup"
             : "unavailable";
     return {
-      events,
+      events: events.filter(e=>e.time>now),
+      recentEvents: events.filter(e=>e.time<=now),
       asOf: now,
       coverage:
         "Selected BLS jobs / CPI / PPI and Federal Reserve decisions; not a complete news calendar.",

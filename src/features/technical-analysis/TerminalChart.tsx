@@ -18,7 +18,7 @@ import {
   type Time,
 } from "lightweight-charts";
 import type { MarketCandle } from "@/lib/binance/types";
-import { intervalMs, priceText, type TechnicalStudy } from "./engine";
+import { intervalMs, priceText, rsiLevels, type TechnicalStudy } from "./engine";
 import { chartLevels, zoneEvidence } from "./chart-levels";
 interface Props {
   candles: MarketCandle[];
@@ -42,6 +42,7 @@ interface ChartState {
   chart: IChartApi;
   candles: ISeriesApi<"Candlestick">;
   fast: ISeriesApi<"Line">;
+  medium: ISeriesApi<"Line">;
   slow: ISeriesApi<"Line">;
   volume: ISeriesApi<"Histogram">;
   rsi: ISeriesApi<"Line">;
@@ -141,6 +142,13 @@ export function TerminalChart({
       lastValueVisible: false,
       crosshairMarkerVisible: false,
     });
+    const medium = chart.addSeries(LineSeries, {
+      color: "#ec86bc",
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+    });
     const slow = chart.addSeries(LineSeries, {
       color: "#e3b96a",
       lineWidth: 1,
@@ -173,15 +181,22 @@ export function TerminalChart({
       2,
     );
     rsi.createPriceLine({
-      price: 70,
+      price: rsiLevels.upper,
       color: "#c2ab6550",
       lineWidth: 1,
       lineStyle: LineStyle.Dashed,
       axisLabelVisible: false,
     });
     rsi.createPriceLine({
-      price: 30,
+      price: rsiLevels.lower,
       color: "#c2ab6550",
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: false,
+    });
+    rsi.createPriceLine({
+      price: rsiLevels.neutral,
+      color: "#8192ae60",
       lineWidth: 1,
       lineStyle: LineStyle.Dashed,
       axisLabelVisible: false,
@@ -205,6 +220,7 @@ export function TerminalChart({
       chart,
       candles: series,
       fast,
+      medium,
       slow,
       volume,
       rsi,
@@ -255,9 +271,11 @@ export function TerminalChart({
             ]
           : [],
       );
-    a.fast.setData(emaData(study.series.ema20));
+    a.fast.setData(emaData(study.series.ema7));
+    a.medium.setData(emaData(study.series.ema21));
     a.slow.setData(emaData(study.series.ema50));
     a.fast.applyOptions({ visible: showEma });
+    a.medium.applyOptions({ visible: showEma });
     a.slow.applyOptions({ visible: showEma });
     a.volume.setData(
       study.volumeAvailable
@@ -278,7 +296,7 @@ export function TerminalChart({
         position: "belowBar" as const,
         shape: "circle" as const,
         color: "#b296ff",
-        text: "RSI improving · not a buy signal",
+        text: "RSI recovers above 35 · not a buy signal",
       })),
     );
     if (first.current) {
@@ -503,7 +521,8 @@ export function TerminalChart({
         </span>
         <span>
           <i className="ta-legend-ema" />
-          EMA 20 <i className="ta-legend-slow" />
+          EMA 7 <i className="ta-legend-medium" />
+          EMA 21 <i className="ta-legend-slow" />
           EMA 50 <i className="ta-legend-zone" />
           S/R zones
         </span>

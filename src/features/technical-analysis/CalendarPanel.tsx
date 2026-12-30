@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import type { CalendarResult } from "../../../shared/market-calendar";
+import { entryEventRisk, type CalendarResult } from "../../../shared/market-calendar";
 import { TerminalIcon as Icon } from "./icons";
 const dateText = (time: number) =>
   new Intl.DateTimeFormat("en-PK", {
@@ -28,8 +28,7 @@ export function CalendarPanel({
   onRefresh: () => void;
 }) {
   const events = data?.events.filter((e) => e.time > now) ?? [];
-  const next = events[0];
-  const soon = !!next && next.time - now < 90 * 60000;
+  const soon = !!entryEventRisk(data, now);
   const healthy = !!data && data.status === "live" && !error;
   const status =
     pending && !data
@@ -65,7 +64,7 @@ export function CalendarPanel({
       </div>
       <h3>
         {soon
-          ? "An important release is approaching"
+          ? "Scheduled event risk window"
           : "Upcoming market events"}
       </h3>
       {!healthy && events.length > 0 && (

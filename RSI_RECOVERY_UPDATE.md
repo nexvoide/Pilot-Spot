@@ -1,0 +1,20 @@
+# Candleline — RSI recovery / EMA alignment update
+
+## Why
+The user supplied a Dec 30 2026 BTC/USDT 15m screenshot showing a low marked $47,735.60, then an upward recovery, with the first alert at $48,124.57 (about $388.97 above the marked low). The screenshot displays EMA7/20/50; the user explicitly requested EMA7/21/50. The screenshot is not a machine-readable candle export and cannot prove exactly which gate blocked an earlier alert, historical RSI/relative volume at every candle, or any future profit. Earlier engine used EMA9/20/50 and treated recovery as a confirmed higher low plus EMA20 reclaim or swing-high break. Its single-candle sweep required the breach and reclaim on the same candle. This update adds an independent, low-area recovery strategy rather than lowering every BUY threshold.
+
+## Implementation
+- Actual EMA7/21/50 periods across Technical Analysis engine, chart lines, table, overview and directional scoring (EMA200 stays informational). RSI(14) bands now 35/50/65; direction scoring uses the neutral 50 line. Separate dashboard zone-ladder model is unchanged.
+- Dedicated 15m Early Recovery: RSI ≤35 in the previous eight candles, current RSI 40–65 rising at least five points above the observed low, recent EMA7 recross within three bars, rising EMA7 and bullish closed price action near the trigger. Valid recent sweep of an already confirmed 15m swing low; no future higher-low requirement. The low/reclaim may span up to three closed candles including the breach; reclaim must be within six bars of the setup. For ordinary BUY patterns the previous single-candle sweep rule still applies. Stop is the actual intact 15m trough minus 0.30 × 15m ATR, never another timeframe; 1.5% maximum price distance remains.
+- New recovery can qualify on one decisive close at ≥75 setup score: close in top 35% of range, ≥0.05 ATR above trigger, body ≥0.25 ATR or body ≥0.15 ATR with supportive volume ≥0.8×. Both higher timeframes bearish requires body ≥0.50 ATR or volume ≥1.2× for the early route; standard two-close route remains available. No unanimous indicator consensus. The live quote must stay within the entry range and must not fade more than 0.25 ATR below the early close.
+- Regular fast route at 85+ and regular 75+ two-close route persist. RSI ≥65 plus price >1.25 ATR above EMA7 pauses BUY rather than chasing. RSI 35 or 65 alone never emits an actionable alert.
+- Structural SELL requirements stay intact, with updated EMA and RSI inputs. Live stop exits remain immediate when observed by the worker; no fixed TP. Active stop values, virtual positions, re-entry tests, duplicate protection, selected asset toggles, QStash and WhatsApp credentials are unchanged. No new environment values.
+- Alerts disclose actual closed 15m RSI, EMA7/21/50 and relative volume; unavailable volume is named. Alert formatting and emoji headings preserved.
+
+## Validation
+A synthetic raw-candle replay calculates the indicators without future bars and detects the low-area recovery at RSI ≈40.7, price below EMA21, with one closed 15m decision candle. No BUY while the synthetic decline is still falling. Other tests check both-bearish context with strong price action, weak low-volume bounces, absent or unretaken sweep, four-bar reclaim rejection, post-exit rules, and overextension. This is not validation against the actual BTC screenshot. For exact historical replay provide exchange OHLCV export for the period, including at least 220 earlier completed candles per 15m, 1h and 4h timeframe, and compare actual logs (including timestamps and state). Parameters are initial choices for paper-trading/backtesting, not an optimized statistical edge or guarantee that a buy occurs at the bottom. No exchange orders are placed.
+
+Focused Technical Analysis / technical-alert worker suite: 87 tests passed; scoped ESLint and production build passed.
+
+## Deploy
+Back up current source and merge into current GitHub project, preserving .env.local, .git, .vercel and existing Vercel configuration. Push/deploy as usual. Old active positions and queued messages retain their existing state/text. No live deployment is performed by the source ZIP.
