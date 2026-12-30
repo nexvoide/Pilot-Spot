@@ -41,6 +41,7 @@ vi.mock("../src/features/technical-analysis/engine.js", () => ({
   intervalNames: {
     "5m": "5 min",
     "15m": "15 min",
+    "30m": "30 min",
     "1h": "1 hour",
     "4h": "4 hours",
     "1d": "1 day",
@@ -177,24 +178,38 @@ afterEach(() => {
 });
 
 describe("Technical Analysis WhatsApp alerts", () => {
-  it("opens one intraday paper BUY using frozen historical bars and preserves the stop lifecycle", async () => {
+  it("opens one 30m Trend Pullback BUY, takes partial profit once, then closes the remaining position", async () => {
     mocks.researchEnabled = true;
-    const fixture = JSON.parse(readFileSync("validation/intraday/entry-fixture.json", "utf8"));
+    const fixture = JSON.parse(readFileSync("validation/partial/entry-fixtures.json", "utf8"))[0];
     const t = fixture.now;
     vi.setSystemTime(t);
     mocks.study.mockImplementation((_candles, interval) => ({ candles: fixture.bars[interval] ?? [], fresh:true, sufficient:true, interval, closedAt:fixture.bars[interval]?.at(-1)?.closeTime }));
     mocks.ticker.mockResolvedValue({price:String(fixture.price)});
     await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:1});
-    expect(savedPair().trade).toMatchObject({timeframe:"15m",stopTimeframe:"1h",researchTrailClosedAt:t-1});
-    expect(savedPair().trade.setup).toMatch(/^Research (Early Recovery|Trend Pullback|Breakout)$/);
-    expect(messages()[0]).toContain("1 fresh closed 15m setup");
-    expect(messages()[0]).toContain("15m base + 1H ATR");
-    expect(messages()[0]).not.toContain("Setup Score");
-    expect(messages()[0]).toContain("Paper-test");
+    expect(savedPair().trade).toMatchObject({strategyMode:"partial-v1",timeframe:"30m",stopTimeframe:"1h",researchTrailClosedAt:t-1,setup:"Trend Pullback"});
+    expect(savedPair().trade.stop).toBeCloseTo(fixture.expectedStop,5);
+    expect(savedPair().trade.target).toBeCloseTo(fixture.expectedTarget,5);
+    expect(messages()[0]).toContain("closed 30m reclaim");
+    expect(messages()[0]).toContain("Take Profit (50%)");
+    expect(messages()[0]).not.toMatch(/paper.test|paper.trad/i);
+    expect(messages()[0]).toContain("validation incomplete");
+    await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:0});
+    vi.setSystemTime(t+60_000);
+    mocks.ticker.mockResolvedValue({price:String(savedPair().trade.target*1.001)});
+    mocks.deliver.mockRejectedValueOnce(new Error("partial provider unavailable"));
+    await expect(runTechnicalAlerts()).rejects.toThrow("partial provider unavailable");
+    expect(queue).toHaveLength(1);
+    expect(savedPair().trade.partialTakenAt).toBe(t+60_000);
+    await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:1,queued:0});
+    expect(messages()[1]).toContain("TAKE PROFIT (50%)");
+    expect(messages()[1]).not.toMatch(/paper.test|paper.trad/i);
+    expect(savedPair().trade).toMatchObject({partialTakenAt:t+60_000,trailingActive:true});
+    expect(savedPair().trade.stop).toBeGreaterThan(savedPair().trade.entry);
     await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:0});
     mocks.ticker.mockResolvedValue({price:String(savedPair().trade.stop*.99)});
     await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:1});
-    expect(messages()[1]).toContain("STOP LOSS EXIT");
+    expect(messages()[3]).toContain("TRAILING STOP EXIT");
+    expect(messages()[3]).toContain("remaining 50%");
     expect(savedPair().trade).toBeNull();
     await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:0});
     mocks.ticker.mockResolvedValue({price:String(fixture.price)});

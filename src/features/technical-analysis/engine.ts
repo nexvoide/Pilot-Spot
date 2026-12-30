@@ -2,12 +2,12 @@ import type { MarketCandle } from '../../lib/binance/types.js';
 import { calculateAtr, calculateEma, calculateRsi } from '../../lib/analysis/indicators.js';
 import { confirmedTurns, findTrendLines, type PriceTurn, type TrendLine } from './trendlines.js';
 
-export const terminalIntervals = ['5m', '15m', '1h', '4h', '1d'] as const;
+export const terminalIntervals = ['5m', '15m', '30m', '1h', '4h', '1d'] as const;
 export type TerminalInterval = (typeof terminalIntervals)[number];
 export type Bias = 'bullish' | 'bearish' | 'mixed';
 export const rsiLevels = Object.freeze({ lower: 35, neutral: 50, upper: 65 });
-export const intervalMs: Record<TerminalInterval, number> = { '5m': 300000, '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000 };
-export const intervalNames: Record<TerminalInterval, string> = { '5m': '5 min', '15m': '15 min', '1h': '1 hour', '4h': '4 hours', '1d': '1 day' };
+export const intervalMs: Record<TerminalInterval, number> = { '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000, '4h': 14400000, '1d': 86400000 };
+export const intervalNames: Record<TerminalInterval, string> = { '5m': '5 min', '15m': '15 min', '30m': '30 min', '1h': '1 hour', '4h': '4 hours', '1d': '1 day' };
 
 export interface TechnicalZone {
   low: number; high: number; price: number; touches: number;
@@ -207,6 +207,9 @@ export interface TrackedTrade {
   openedAt: number;
   stopTimeframe?: TerminalInterval;
   entryReference?: number;
+  strategyMode?: 'partial-v1';
+  partialTakenAt?: number;
+  partialPrice?: number;
   researchHighest?: number;
   researchTrailClosedAt?: number;
 }
@@ -238,7 +241,9 @@ export interface TradePlan {
   explanation: string;
   checks: SignalCheck[];
   tracked: boolean;
-  strategyMode?: 'research-e1' | 'research-i2';
+  strategyMode?: 'research-e1' | 'research-i2' | 'partial-v1';
+  exitReason?: 'Time limit' | 'Structural breakdown' | 'SL hit';
+  partialTaken?: boolean;
 }
 
 export interface ReentryContext { lastExitAt: number; lastExitLevel?: number }

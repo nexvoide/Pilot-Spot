@@ -123,7 +123,7 @@ async function route(url: URL): Promise<unknown> {
   if (url.pathname === '/api/klines') {
     const interval = url.searchParams.get('interval') ?? '';
     const limit = parseBoundedNumber(url.searchParams.get('limit'), 200, 2, 1_000);
-    return service.getKlines(readSymbol(url), interval as '5m' | '15m' | '1h' | '4h' | '1d', limit);
+    return service.getKlines(readSymbol(url), interval as '5m' | '15m' | '30m' | '1h' | '4h' | '1d', limit);
   }
 
   if (url.pathname === '/api/market-snapshot') {

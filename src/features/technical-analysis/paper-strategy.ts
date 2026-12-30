@@ -1,3 +1,4 @@
+import { buildPartialPlan, updatePartialStop, isPartialTrade, partialAssets } from './partial-strategy.js';
 import { buildIntradayPlan, updateIntradayStop, isIntradaySetup } from "./intraday-paper.js";
 /** Research Round 1 E1. Experimental tracking only; no live order execution.
  * Only BTC/ZEC use this candidate. Existing legacy positions remain legacy.
@@ -9,7 +10,7 @@ import { buildTradePlan, updateTrackedTradeStop, priceText, type ReentryContext,
 import type { MarketCandle } from '../../lib/binance/types.js';
 
 export const researchSetup = 'Research EMA Reclaim' as const;
-export const researchAssets = new Set(['BTCUSDT', 'ZECUSDT']);
+export const researchAssets = new Set(partialAssets);
 export const researchHistoryLimit = 1000;
 const FOUR_HOURS = 14_400_000;
 const FIFTEEN = 900_000;
@@ -17,7 +18,7 @@ const COST_PER_SIDE = .0015;
 type Studies = Partial<Record<TerminalInterval, TechnicalStudy>>;
 
 export function usesResearchPaperStrategy(symbol: string, trade?: TrackedTrade | null): boolean {
-  return trade ? (trade.setup === researchSetup || isIntradaySetup(trade.setup)) : researchAssets.has(symbol);
+  return trade ? (isPartialTrade(trade) || trade.setup === researchSetup || isIntradaySetup(trade.setup)) : researchAssets.has(symbol);
 }
 
 /** Match pandas adjust=false exponential weighting in research.py. */
@@ -110,15 +111,17 @@ export function buildE1PaperTradePlan(
   };
 }
 
-/** New BTC/ZEC entries use I2. E1 and legacy positions retain their original rules. */
+/** New tested-asset entries use the partial-exit candidate. Previously opened positions retain their rules. */
 export function buildPaperTradePlan(symbol: string, studies: Studies, price: number|null, dataCurrent: boolean,
   trade?: TrackedTrade|null, reentry?: ReentryContext, now=Date.now()): TradePlan {
   if (trade?.setup === researchSetup) return buildE1PaperTradePlan(symbol,studies,price,dataCurrent,trade,reentry,now);
-  if (trade ? isIntradaySetup(trade.setup) : researchAssets.has(symbol)) return buildIntradayPlan(studies,price,dataCurrent,trade,reentry,now);
+  if (isPartialTrade(trade) || (!trade && partialAssets.has(symbol))) return buildPartialPlan(studies,price,dataCurrent,trade,reentry,now);
+  if (trade && isIntradaySetup(trade.setup)) return buildIntradayPlan(studies,price,dataCurrent,trade,reentry,now);
   return buildTradePlan(studies,price,dataCurrent,trade,reentry);
 }
 
 export function updatePaperTradeStop(trade: TrackedTrade, studies: Studies, price: number, now = Date.now()): TrackedTrade {
+  if (isPartialTrade(trade)) return updatePartialStop(trade, studies, price, now);
   if (isIntradaySetup(trade.setup)) return updateIntradayStop(trade, studies, price, now);
   if (trade.setup !== researchSetup) return updateTrackedTradeStop(trade, studies[trade.stopTimeframe ?? trade.timeframe], price, now);
   if (!Number.isFinite(price) || price <= trade.stop) return trade;

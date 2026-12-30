@@ -21,14 +21,28 @@
   "flow_limit": "Concurrent venue trading pressure estimates, not verified institutional transfers. Non-crypto assets are perpetual proxies. TLT is the only bond proxy.",
   "deployment_note": "The ChatGPT Site and pilotspot.vercel.app are separate deployments. Deploy this source ZIP to update Vercel; accept the PWA Update prompt for FLOW MAP V12.",
   "latest_signal_update": {
-    "mode": "research-i2-paper-only",
+    "mode": "partial-v1 (experimental; validation incomplete)",
     "assets": [
       "BTCUSDT",
-      "ZECUSDT"
+      "ZECUSDT",
+      "SOLUSDT"
     ],
-    "backtest": "Exact deployed replay matched Round 2 comparison; not profitable in validation",
-    "related_tests_passed": 110,
-    "production_build": "passed",
-    "document": "INTRADAY_PAPER_DEPLOYMENT.md"
+    "entry": "30m fresh reclaim with 1H higher-low pullback and 4H regime",
+    "exit": "50% at 0.75 net R; fee-aware breakeven, hourly trailing, support break/stop/96h time limit",
+    "backtest": "265 annual trades, 50.94% wins, mean +3.14%; 18 recent trades, 55.56% wins, mean -0.08%; higher-cost annual -1.77%",
+    "qualification": "No robustness-qualified result; experimental alerts, no live execution",
+    "verification": {
+      "full_run": {
+        "passed": 435,
+        "failed": 4,
+        "timeouts_passed_on_retry": 3,
+        "remaining_known_failure": "wallet-alerts.test.ts expects $2.00M, existing formatter returns $2M"
+      },
+      "focused_strategy_and_worker_tests": "passed",
+      "three_asset_historical_fixture_checks": "passed",
+      "scoped_eslint": "passed",
+      "production_build": "passed"
+    },
+    "document": "TREND_PULLBACK_UPDATE.md"
   }
 }

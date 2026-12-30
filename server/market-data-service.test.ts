@@ -58,6 +58,14 @@ function createUpstream() {
 }
 
 describe('MarketDataService', () => {
+  it('accepts 30m candles for the technical-analysis entry chart', async () => {
+    const upstream = createUpstream();
+    const service = new MarketDataService(upstream as never);
+    const result = await service.getKlines('BTCUSDT', '30m', 2);
+    expect(result.interval).toBe('30m');
+    expect(upstream.getJson).toHaveBeenCalledWith('/api/v3/klines', expect.anything(), expect.objectContaining({ interval: '30m' }));
+  });
+
   it('caches eligible pair metadata and excludes leveraged tokens', async () => {
     const upstream = createUpstream();
     const service = new MarketDataService(upstream as never);

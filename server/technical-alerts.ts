@@ -1,3 +1,4 @@
+import { isPartialTrade, partialAssets, partialHistory, takePartialProfit, partialConfig } from "../src/features/technical-analysis/partial-strategy.js";
 import { intradaySetups, isIntradaySetup } from "../src/features/technical-analysis/intraday-paper.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -45,7 +46,7 @@ const setupSchema = z.enum([
   "Research EMA Reclaim",
   ...intradaySetups,
 ]);
-const intervalSchema = z.enum(["5m", "15m", "1h", "4h", "1d"]);
+const intervalSchema = z.enum(["5m", "15m", "30m", "1h", "4h", "1d"]);
 const tradeSchema = z.object({
   entry: z.number().positive(),
   stop: z.number().positive(),
@@ -58,6 +59,9 @@ const tradeSchema = z.object({
   openedAt: z.number().int().positive(),
   stopTimeframe: intervalSchema.optional(),
   entryReference: z.number().positive().optional(),
+  strategyMode: z.literal("partial-v1").optional(),
+  partialTakenAt: z.number().int().positive().optional(),
+  partialPrice: z.number().positive().optional(),
   researchHighest: z.number().positive().optional(),
   researchTrailClosedAt: z.number().int().positive().optional(),
 });
@@ -119,14 +123,15 @@ function pairName(symbol: string): string {
   return symbol.replace(/USDT$/, "/USDT");
 }
 
-type IndicatorSnapshot = Pick<TechnicalStudy, "rsi" | "ema7" | "ema21" | "ema50" | "relativeVolume" | "volumeAvailable">;
+type IndicatorSnapshot = Pick<TechnicalStudy, "rsi" | "ema7" | "ema21" | "ema50" | "relativeVolume" | "volumeAvailable"> & { interval?: TerminalInterval };
 
 function formatIndicators(study?: IndicatorSnapshot): string[] {
   if (!study || ![study.rsi, study.ema7, study.ema21, study.ema50].every(v => typeof v === "number" && Number.isFinite(v))) return [];
+  const tf = study.interval ?? "15m";
   return [
-    `📈 15m RSI(14): ${study.rsi!.toFixed(1)} (35/50/65)`,
-    `📐 15m EMA7/21/50: ${priceText(study.ema7)} / ${priceText(study.ema21)} / ${priceText(study.ema50)}`,
-    `📊 15m Relative Volume: ${study.volumeAvailable && study.relativeVolume !== null && Number.isFinite(study.relativeVolume) ? `${study.relativeVolume.toFixed(2)}×` : "unavailable"}`,
+    `📈 ${tf} RSI(14): ${study.rsi!.toFixed(1)} (35/50/65)`,
+    `📐 ${tf} EMA7/21/50: ${priceText(study.ema7)} / ${priceText(study.ema21)} / ${priceText(study.ema50)}`,
+    `📊 ${tf} Relative Volume: ${study.volumeAvailable && study.relativeVolume !== null && Number.isFinite(study.relativeVolume) ? `${study.relativeVolume.toFixed(2)}×` : "unavailable"}`,
   ];
 }
 
@@ -139,6 +144,7 @@ export function formatTechnicalBuyAlert(input: {
   referenceLevel?: number;
   entry: number;
   stop: number;
+  target?: number;
   stopTimeframe?: TerminalInterval;
   stopSweepAt?: number;
   stopAnchorAt?: number;
@@ -155,16 +161,17 @@ export function formatTechnicalBuyAlert(input: {
       ? "🟢 *CANDLELINE — STRONG BUY SIGNAL*"
       : "🟢 *CANDLELINE — BUY SIGNAL*",
     "",
-    "🧪 Paper-test signal · strategy not validated for live trading",
     `🪙 *Pair: ${pairName(input.symbol)}*`,
     `💰 *Entry Price: ${priceText(input.entry)}*`,
-    `🛑 *Stop Loss: ${priceText(input.stop)}${isIntradaySetup(input.setup) ? " (15m base + 1H ATR)" : input.stopTimeframe ? ` (${intervalNames[input.stopTimeframe]} ${input.stopAnchorKind === "swing" ? "swing low" : input.stopAnchorKind === "base" ? "base low" : input.stopAnchorKind === "sweep" || input.stopSweepAt !== undefined ? "sweep" : "structure"})` : ""}*`,
+    `🛑 *Stop Loss: ${priceText(input.stop)}${input.target !== undefined ? " (15m/1H base + 1H ATR)" : isIntradaySetup(input.setup) ? " (15m base + 1H ATR)" : input.stopTimeframe ? ` (${intervalNames[input.stopTimeframe]} ${input.stopAnchorKind === "swing" ? "swing low" : input.stopAnchorKind === "base" ? "base low" : input.stopAnchorKind === "sweep" || input.stopSweepAt !== undefined ? "sweep" : "structure"})` : ""}*`,
+    ...(input.target !== undefined ? [`🎯 *Take Profit (50%): ${priceText(input.target)}*`, "🔒 Remaining 50%: protected trailing stop after target"] : []),
     `📏 Stop Distance: ${((input.entry - input.stop) / input.entry * 100).toFixed(2)}% of entry price`,
     ...(input.referenceLevel !== undefined ? [`🎯 Trigger Level: ${priceText(input.referenceLevel)}`] : []),
     "",
     `📊 Strategy: ${input.setup}`,
     ...(input.score !== undefined ? [`⭐ Setup Score: ${input.score}/100`] : []),
     `⏱️ Timeframe: ${intervalNames[input.timeframe]}${input.triggerTimeframe && input.triggerTimeframe !== input.timeframe ? ` setup · ${intervalNames[input.triggerTimeframe]} trigger` : ""}`,
+    ...(input.target !== undefined ? ["✅ Confirmation: closed 30m reclaim · 1H pullback · 4H trend"] : []),
     ...(input.setup === researchSetup ? ["✅ Confirmation: 1 completed 4H EMA50 reclaim"] : []),
     ...(isIntradaySetup(input.setup) ? ["✅ Confirmation: 1 fresh closed 15m setup · 1H context · 4H filter"] : []),
     ...(input.confirmationBars !== undefined ? [`✅ Confirmation: ${input.confirmationBars === 1 ? "Early · 1 decisive closed 15m candle" : "Standard · 2 closed 15m candles"}`] : []),
@@ -173,6 +180,7 @@ export function formatTechnicalBuyAlert(input: {
     ...formatIndicators(input.indicators),
     "",
     `📝 Reason: ${input.reason}`,
+    ...(input.target !== undefined ? ["ℹ️ Experimental strategy · validation incomplete"] : []),
     `🕒 Time: ${formatTime(input.detectedAt)}`,
   ].join("\n");
 }
@@ -180,7 +188,9 @@ export function formatTechnicalBuyAlert(input: {
 export function formatTechnicalSellAlert(input: {
   symbol: string;
   price: number;
-  reason: "Market reversal" | "Structural breakdown" | "SL hit";
+  reason: "Market reversal" | "Structural breakdown" | "SL hit" | "Time limit";
+  remaining?: boolean;
+  experimental?: boolean;
   detectedAt: Date;
   stop?: number;
   timeframe?: TerminalInterval;
@@ -192,27 +202,28 @@ export function formatTechnicalSellAlert(input: {
 }): string {
   const heading =
     input.reason === "SL hit"
-      ? "🛑 *CANDLELINE — STOP LOSS EXIT*"
+      ? input.remaining ? "🛡️ *CANDLELINE — TRAILING STOP EXIT*" : "🛑 *CANDLELINE — STOP LOSS EXIT*"
       : "🔴 *CANDLELINE — SELL SIGNAL*";
   const detail =
     input.reason === "SL hit" && input.stop !== undefined
-      ? `⚠️ Reason: SL hit at ${priceText(input.stop)}`
+      ? `⚠️ Reason: ${input.remaining ? "Protected stop reached" : "SL hit"} at ${priceText(input.stop)}`
       : `📝 Reason: ${input.reason}`;
   return [
     heading,
     "",
-    "🧪 Paper-test signal · strategy not validated for live trading",
     `🪙 *Pair: ${pairName(input.symbol)}*`,
     `💰 *Current Price: ${priceText(input.price)}*`,
-    ...(input.reason === "SL hit" && input.stop !== undefined ? [`🛑 *Stop Loss: ${priceText(input.stop)}*`] : []),
+    ...(input.remaining ? ["📦 Exit: remaining 50%"] : []),
+    ...(input.reason === "SL hit" && input.stop !== undefined ? [`🛑 *${input.remaining ? "Protective Stop" : "Stop Loss"}: ${priceText(input.stop)}*`] : []),
     ...(input.referenceLevel !== undefined ? [`📉 Broken Support: ${priceText(input.referenceLevel)}`] : []),
     "",
-    ...(input.timeframe ? [`⏱️ Timeframe: ${intervalNames[input.timeframe]}${input.reason === "SL hit" ? " structural stop · live quote" : ""}`] : []),
+    ...(input.timeframe ? [`⏱️ Timeframe: ${intervalNames[input.timeframe]}${input.reason === "SL hit" ? input.remaining ? " protective stop · live quote" : " structural stop · live quote" : ""}`] : []),
     ...(input.setup ? [`📊 Strategy: ${input.setup}`] : []),
     ...(input.score !== undefined ? [`⭐ Setup Score: ${input.score}/100`] : []),
     ...(input.signalClosedAt !== undefined ? [`🕯️ Candle Closed: ${formatTime(new Date(input.signalClosedAt + 1))}`] : []),
     ...formatIndicators(input.indicators),
     detail,
+    ...(input.experimental ? ["ℹ️ Experimental strategy · validation incomplete"] : []),
     `🕒 Time: ${formatTime(input.detectedAt)}`,
   ].join("\n");
 }
@@ -240,14 +251,15 @@ async function getStudies(
   studies: Partial<Record<TerminalInterval, TechnicalStudy>>;
 }> {
   const isMetal = metalMarkets.some((item) => item.symbol === symbol);
-  const candlePromises: Promise<MarketCandle[]>[] = SCAN_INTERVALS.map(
+  const intervals: readonly TerminalInterval[] = partialAssets.has(symbol) ? [...SCAN_INTERVALS, "30m"] : SCAN_INTERVALS;
+  const candlePromises: Promise<MarketCandle[]>[] = intervals.map(
     (interval) =>
       isMetal
         ? metals
             .getCandles(symbol, interval)
             .then((result) => (result as { candles: MarketCandle[] }).candles)
         : market
-            .getKlines(symbol, interval, researchHistory && interval === "4h" ? researchHistoryLimit : researchAssets.has(symbol) && interval !== "5m" ? 301 : SCAN_LIMIT)
+            .getKlines(symbol, interval, researchHistory && interval === "4h" ? researchHistoryLimit : partialAssets.has(symbol) && interval !== "5m" ? partialHistory + 1 : SCAN_LIMIT)
             .then((result) => result.candles),
   );
   const datasets = await Promise.all(candlePromises);
@@ -255,7 +267,7 @@ async function getStudies(
   // snapshot captured before the candles arrived.
   const price = await getLivePrice(symbol);
   const studies = Object.fromEntries(
-    SCAN_INTERVALS.map((interval, index) => [
+    intervals.map((interval, index) => [
       interval,
       studyMarket(datasets[index], interval, now, {
         computeVisuals: false,
@@ -294,6 +306,7 @@ function newBuyTrade(
     stopTimeframe: plan.stopTimeframe,
     entryReference: plan.referenceLevel,
     openedAt: now,
+    ...(plan.strategyMode === "partial-v1" ? { strategyMode: "partial-v1" as const } : {}),
     ...(plan.strategyMode ? { researchHighest: plan.entry, researchTrailClosedAt: plan.signalClosedAt } : {}),
   };
 }
@@ -328,7 +341,7 @@ function closePosition(
   trade: TrackedTrade,
   key: string,
   price: number,
-  reason: "Market reversal" | "Structural breakdown" | "SL hit",
+  reason: "Market reversal" | "Structural breakdown" | "SL hit" | "Time limit",
   now: number,
   plan?: ReturnType<typeof buildPaperTradePlan>,
   indicators?: IndicatorSnapshot,
@@ -344,8 +357,10 @@ function closePosition(
         price,
         reason,
         detectedAt: new Date(now),
+        remaining: isPartialTrade(trade) && trade.partialTakenAt !== undefined,
+        experimental: isPartialTrade(trade),
         timeframe: reason === "SL hit" ? trade.stopTimeframe ?? trade.timeframe : plan?.timeframe ?? trade.timeframe,
-        ...(reason === "SL hit" ? { stop: trade.stop, ...(trade.setup === researchSetup || isIntradaySetup(trade.setup) ? { setup: trade.setup } : {}) } : {
+        ...(reason === "SL hit" ? { stop: trade.stop, ...(isPartialTrade(trade) || trade.setup === researchSetup || isIntradaySetup(trade.setup) ? { setup: trade.setup } : {}) } : {
           setup: plan?.setup ?? undefined,
           score: plan?.quality ?? undefined,
           signalClosedAt: plan?.signalClosedAt,
@@ -368,6 +383,31 @@ function stopPosition(symbol: string, trade: TrackedTrade, price: number, now: n
   );
 }
 
+export function formatTechnicalPartialAlert(input: {symbol:string; price:number; target:number; stop:number; detectedAt:Date}): string {
+  return [
+    "🟡 *CANDLELINE — TAKE PROFIT (50%)*",
+    "",
+    `🪙 *Pair: ${pairName(input.symbol)}*`,
+    `💰 *Current Price: ${priceText(input.price)}*`,
+    `🎯 Target Reached: ${priceText(input.target)}`,
+    "📦 Partial Exit: 50% · remaining 50% monitored",
+    `🛡️ *New Protective Stop: ${priceText(input.stop)}*`,
+    "",
+    "📊 Strategy: Trend Pullback",
+    "📝 Reason: First profit target reached; remaining position protected at estimated breakeven.",
+    "ℹ️ Experimental strategy · validation incomplete",
+    `🕒 Time: ${formatTime(input.detectedAt)}`,
+  ].join("\n");
+}
+function partialPosition(symbol:string,trade:TrackedTrade,price:number,now:number,remembered: Omit<PairState,"trade">):
+  {next:PairState;event:SignalEvent}|undefined {
+  const updated=takePartialProfit(trade,price,now);
+  if(updated===trade || trade.target===null) return undefined;
+  const key=`partial:${symbol}:${trade.openedAt}`;
+  return {next:{...remembered,lastSignalKey:key,trade:updated},event:{key,symbol,positionOpenedAt:trade.openedAt,
+    message:formatTechnicalPartialAlert({symbol,price,target:trade.target,stop:updated.stop,detectedAt:new Date(now)})}};
+}
+
 async function inspectSymbol(
   symbol: string,
   previous: PairState | undefined,
@@ -388,8 +428,17 @@ async function inspectSymbol(
     if (livePrice <= trade.stop) {
       return stopPosition(symbol, trade, livePrice, now);
     }
+    if (isPartialTrade(trade)) {
+      const partial = partialPosition(symbol, trade, livePrice, now, remembered);
+      if (partial) return partial;
+      if (now - trade.openedAt >= partialConfig.maxHours * 3_600_000) return closePosition(symbol, trade, `time:${symbol}:${trade.openedAt}`, livePrice, "Time limit", now);
+    }
     const { studies, price } = await getStudies(symbol, now, trade.setup === researchSetup);
     if (price <= trade.stop) return stopPosition(symbol, trade, price, now);
+    if (isPartialTrade(trade)) {
+      const partial = partialPosition(symbol, trade, price, now, remembered);
+      if (partial) return partial;
+    }
     const updatedTrade = updatePaperTradeStop(trade, studies, price, now);
     if (price <= updatedTrade.stop) {
       return stopPosition(symbol, updatedTrade, price, now);
@@ -401,7 +450,7 @@ async function inspectSymbol(
       // Keep monitoring the updated protective stop and retry the analysis.
       if (key) {
         return closePosition(
-          symbol, updatedTrade, key, price, mapSellReason(plan.setup), now, plan, plan.strategyMode === "research-e1" ? undefined : studies["15m"],
+          symbol, updatedTrade, key, price, plan.exitReason ?? mapSellReason(plan.setup), now, plan, plan.strategyMode === "research-e1" ? undefined : studies["15m"],
         );
       }
     }
@@ -418,7 +467,9 @@ async function inspectSymbol(
   // Flat: only an actionable BUY can open a virtual spot position.
   if (plan.status !== "buy" && plan.status !== "strong-buy") return waiting;
 
-  const validConfirmation = plan.strategyMode === "research-e1"
+  const validConfirmation = plan.strategyMode === "partial-v1"
+    ? plan.setup === "Trend Pullback" && plan.timeframe === "30m" && plan.triggerTimeframe === "30m" && plan.stopTimeframe === "1h" && plan.target !== null
+    : plan.strategyMode === "research-e1"
     ? plan.setup === researchSetup && plan.timeframe === "4h" && plan.triggerTimeframe === "4h" && plan.stopTimeframe === "4h"
     : plan.strategyMode === "research-i2"
       ? isIntradaySetup(plan.setup) && plan.timeframe === "15m" && plan.triggerTimeframe === "15m" && plan.stopTimeframe === "1h"
@@ -461,6 +512,7 @@ async function inspectSymbol(
         referenceLevel: plan.referenceLevel,
         entry: nextTrade.entry,
         stop: nextTrade.stop,
+        target: plan.strategyMode === "partial-v1" ? nextTrade.target ?? undefined : undefined,
         stopTimeframe: nextTrade.stopTimeframe,
         stopSweepAt: plan.stopSweepAt,
         stopAnchorAt: plan.stopAnchorAt,
@@ -469,7 +521,7 @@ async function inspectSymbol(
         score: plan.quality ?? undefined,
         reason: `${plan.explanation} 📅 ${newsNote}.`,
         strong: plan.status === "strong-buy",
-        indicators: plan.strategyMode === "research-e1" ? undefined : studies["15m"],
+        indicators: plan.strategyMode === "research-e1" ? undefined : studies[plan.strategyMode === "partial-v1" ? "30m" : "15m"],
         detectedAt: new Date(nextTrade.openedAt),
       }),
     },
@@ -484,7 +536,7 @@ async function inspectSymbol(
  */
 function isPositionTransition(alert: QueuedAlert): boolean {
   if (alert.positionOpenedAt !== undefined) return true;
-  return /^(?:5m|15m|1h|4h|1d):(?:buy|strong-buy):[^:]+:\d+$/.test(alert.key)
+  return /^(?:5m|15m|30m|1h|4h|1d):(?:buy|strong-buy):[^:]+:\d+$/.test(alert.key)
     || alert.key.startsWith(`stop:${alert.symbol}:`);
 }
 

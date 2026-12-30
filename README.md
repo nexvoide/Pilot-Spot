@@ -1,3 +1,5 @@
+> **Latest technical-analysis update (30 Dec 2026):** BTC/ZEC/SOL Trend Pullback with 30m confirmation, 50% profit target and protected remainder. [Deployment and validation notes](TREND_PULLBACK_UPDATE.md). Experimental strategy; validation incomplete. Existing position/alert settings retained.
+
 # Candlelane — Market workspace v12
 
 ## 4H research paper-test deployment (BTC/ZEC)

@@ -140,7 +140,7 @@
 .ta-chart-panel:fullscreen { display: flex; flex-direction: column; justify-content: center; padding: 1rem; background: #10161f; }
 .ta-chart-panel:fullscreen .ta-chart-body { height: calc(100vh - 6rem); }
 .ta-chart-panel:fullscreen .ta-chart-canvas { height: calc(100vh - 12rem); }
-.ta-timeframe-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .65rem; }
+.ta-timeframe-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .65rem; }
 .ta-timeframe-card { display: grid; gap: .6rem; min-width: 0; padding: .9rem; border: 1px solid #2b3544; border-radius: .6rem; background: #121a25; color: #dce5f4; text-align: left; transition: background 150ms, border-color 150ms; }
 .ta-timeframe-card:hover { background: #1a2535; border-color: #4a5b76; }
 .ta-timeframe-card.is-active { border-color: #617288; background: #1a2331; }

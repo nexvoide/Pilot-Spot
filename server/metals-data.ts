@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { metalMarket } from '../shared/terminal-markets.js';
 import { AsyncTtlCache } from './cache.js';
 import { ApiError } from './errors.js';
-const intervals = { '5m': 300000, '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000 } as const;
+const intervals = { '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000, '4h': 14400000, '1d': 86400000 } as const;
 type Interval = keyof typeof intervals;
 const numberString = z.union([z.string().min(1), z.number()]).transform(Number).pipe(z.number().finite());
 const positive = numberString.pipe(z.number().positive());
