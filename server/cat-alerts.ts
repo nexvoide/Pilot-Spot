@@ -23,7 +23,7 @@ export const catStateSchema = z.object({
 export type CatState = z.infer<typeof catStateSchema>;
 type CatTrade = z.infer<typeof catTradeSchema>;
 export type CatSignalEvent = { key: string; symbol: string; positionOpenedAt: number; message: string };
-export type CatInspection = { next: CatState; event?: CatSignalEvent };
+export type CatInspection = { next: CatState; event?: CatSignalEvent; diagnostic?: { result: string; reason: string } };
 export interface CatDependencies {
   candles: (symbol: string, interval: "15m" | "1h" | "4h") => Promise<MarketCandle[]>;
   price: (symbol: string) => Promise<number>;
@@ -107,19 +107,20 @@ async function sessionNotes(symbol: string, fifteen: MarketCandle[], setup: CatS
 /** Own state/entry, cooldown, stop, and exit; never reads or changes LION state. */
 export async function inspectCatSymbol(symbol: string, previous: CatState | undefined, now: number, deps: CatDependencies): Promise<CatInspection> {
   const state: CatState = previous ?? { trade: null };
-  if (!catAssets.has(symbol)) return { next: state };
+  const hold = (reason: string, result = "WAIT") => ({ next: state, diagnostic: { result, reason } });
+  if (!catAssets.has(symbol)) return hold("CAT is not enabled for this asset.");
   const trade = state.trade;
   if (trade) {
     const quote = await deps.price(symbol);
     if (quote <= trade.stop) return catExit(symbol, state, trade, quote, now, true);
     const hourClose = Math.floor(now / CAT_HOUR) * CAT_HOUR - 1;
-    if (hourClose <= trade.openedAt || hourClose <= trade.trailClosedAt) return { next: state };
+    if (hourClose <= trade.openedAt || hourClose <= trade.trailClosedAt) return hold("CAT active; live stop not reached. Waiting for next hourly close.", "HOLD");
     // Hourly support break must still be checked if 15m trailing data is unavailable.
     const [hourly, fifteen] = await Promise.all([
       deps.candles(symbol, "1h"), deps.candles(symbol, "15m").catch(() => []),
     ]);
     const hBars = catClosedBars(hourly, now, CAT_HOUR);
-    if (!hBars) return { next: state };
+    if (!hBars) return hold("CAT active; hourly candles stale or incomplete. Live stop still monitored.", "HOLD");
     const h = intradayReadings(hBars), last = h.at(-1)!;
     const support = Math.min(...h.slice(-9, -1).map(c => c.low));
     const freshQuote = await deps.price(symbol);
@@ -128,29 +129,29 @@ export async function inspectCatSymbol(symbol: string, previous: CatState | unde
     if (last.close < support) return catExit(symbol, state, trade, freshQuote, observedAt, false, support);
     const f = catClosedBars(fifteen, now, CAT_FIFTEEN);
     // No guessed post-entry high when 15m evidence is missing: retry this hour.
-    if (!f) return { next: state };
+    if (!f) return hold("CAT active; 15m history unavailable for updating trail.", "HOLD");
     const highest = Math.max(trade.highest, trade.entry, ...[...hBars, ...f]
       .filter(c => c.openTime >= trade.openedAt && c.closeTime <= last.closeTime).map(c => c.high));
     const oneR = highest - trade.entry >= trade.entry - trade.initialStop;
     const newStop = oneR ? Math.max(trade.stop, Math.min(last.close - .1 * last.atr, highest - 3 * last.atr)) : trade.stop;
     const updated: CatTrade = { ...trade, highest, stop: newStop, trailClosedAt: last.closeTime, trailingActive: trade.trailingActive || (oneR && newStop > trade.initialStop) };
     if (freshQuote <= updated.stop) return catExit(symbol, state, updated, freshQuote, observedAt, true);
-    return { next: { ...state, trade: updated } };
+    return { next: { ...state, trade: updated }, diagnostic: { result: "HOLD", reason: "CAT active; no hourly support break or protective stop exit." } };
   }
 
   const expectedClose = Math.floor(now / CAT_FIFTEEN) * CAT_FIFTEEN - 1;
-  if (state.lastSignalClosedAt === expectedClose || (state.lastExitAt !== undefined && expectedClose + 1 - state.lastExitAt < 2 * CAT_HOUR)) return { next: state };
+  if (state.lastSignalClosedAt === expectedClose || (state.lastExitAt !== undefined && expectedClose + 1 - state.lastExitAt < 2 * CAT_HOUR)) return hold("CAT candle already processed or two-hour exit cooldown.");
   const fifteen = await deps.candles(symbol, "15m");
-  if (!catRecoveryPossible(fifteen, now)) return { next: state };
+  if (!catRecoveryPossible(fifteen, now)) return hold("No qualifying fresh 15m EMA50 deep pullback recovery, or closed history unavailable.");
   const [hourly, broad] = await Promise.all([deps.candles(symbol, "1h"), deps.candles(symbol, "4h")]);
   const setup = buildCatSetup({ fifteen, hourly, broad }, now);
-  if (!setup) return { next: state };
+  if (!setup) return hold("Recovery candidate rejected by 1H/4H context, fresh qualification, candle completeness or stop-distance guard.");
   const calendar = await deps.calendar();
-  if (entryEventRisk(calendar, Date.now())) return { next: state };
+  if (entryEventRisk(calendar, Date.now())) return hold("Scheduled event risk pause.");
   const notes = await sessionNotes(symbol, fifteen, setup, deps);
   const quote = await deps.price(symbol);
   const openedAt = Date.now();
-  if (!validCatQuote(setup, quote, openedAt) || entryEventRisk(calendar, openedAt)) return { next: state };
+  if (!validCatQuote(setup, quote, openedAt) || entryEventRisk(calendar, openedAt)) return hold("Live price left the entry zone, signal candle expired, or event risk pause.");
   const newTrade: CatTrade = { entry: quote, stop: setup.stop, initialStop: setup.stop, openedAt, highest: quote,
     trailClosedAt: setup.signalClosedAt, trailingActive: false };
   const newsNote = calendar?.status === "live" ? "Selected scheduled releases checked." : "Limited or unavailable schedule coverage; review event risk.";

@@ -1,3 +1,5 @@
+import { auditAlert, appendAudit, MONITOR_HISTORY, MONITOR_HEALTH, MONITOR_LIMIT } from "./alert-monitor.js";
+import type { ScanDiagnostic, ScanSnapshot } from "../shared/alert-monitor.js";
 import { catStateSchema, inspectCatSymbol } from "./cat-alerts.js";
 import { catAssets } from "./cat-strategy.js";
 import { isPartialTrade, partialAssets, partialHistory, takePartialProfit, partialConfig } from "../src/features/technical-analysis/partial-strategy.js";
@@ -30,10 +32,26 @@ const STATE_KEY = "spot-ladder:technical-alerts:state:v1";
 const QUEUE_KEY = "spot-ladder:technical-alerts:queue:v1";
 const SCAN_INTERVALS: readonly TerminalInterval[] = ["5m", "15m", "1h", "4h"];
 const SCAN_LIMIT = 300;
-const SAVE =
-  "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end; redis.call('SET', KEYS[2], ARGV[2]); for i = 3, #ARGV do redis.call('RPUSH', KEYS[3], ARGV[i]) end; return 1";
-const ACK =
-  "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end; if redis.call('LINDEX', KEYS[2], 0) ~= ARGV[2] then return 0 end; redis.call('LPOP', KEYS[2]); return 1";
+const SAVE = `-- technical-monitor-save
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[2], ARGV[2])
+redis.call('HSET', KEYS[5], 'scan', ARGV[3])
+if ARGV[4] ~= '' then redis.call('HSET', KEYS[5], 'lastSuccess', ARGV[4]) end
+for i=5,#ARGV,2 do
+  redis.call('RPUSH', KEYS[3], ARGV[i])
+  redis.call('LPUSH', KEYS[4], ARGV[i+1])
+end
+redis.call('LTRIM', KEYS[4], 0, ${MONITOR_LIMIT - 1})
+return 1`;
+const ACK = `-- technical-monitor-ack
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if redis.call('LINDEX', KEYS[2], 0) ~= ARGV[2] then return 0 end
+redis.call('LPOP', KEYS[2])
+if ARGV[3] ~= '' then
+  redis.call('LPUSH', KEYS[3], ARGV[3])
+  redis.call('LTRIM', KEYS[3], 0, ${MONITOR_LIMIT - 1})
+end
+return 1`;
 const RELEASE =
   "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end";
 const setupSchema = z.enum([
@@ -79,6 +97,8 @@ const pairStateSchema = z.object({
 const stateSchema = z.record(z.string(), pairStateSchema);
 const queuedAlertSchema = z.object({
   subscriptionId: z.string(),
+  generatedAt: z.number().optional(),
+  kind: z.literal("test").optional(),
   // New events identify the virtual BUY that opened their position. The
   // optional field allows safe draining of records from the previous release.
   positionOpenedAt: z.number().int().positive().optional(),
@@ -417,7 +437,7 @@ async function inspectSymbol(
   previous: PairState | undefined,
   now: number,
   calendar: () => Promise<CalendarResult | undefined>,
-): Promise<{ next: PairState; event?: SignalEvent }> {
+): Promise<{ next: PairState; event?: SignalEvent; diagnostic?: {result: string; reason: string} }> {
   // The trade stored in Redis is the lifecycle state; a bearish chart alone
   // does not imply that a spot position exists.
   const trade = previous?.trade ?? null;
@@ -459,7 +479,7 @@ async function inspectSymbol(
       }
     }
     // HOLD/WAIT and even another BUY cannot open a second position.
-    return { next: { ...remembered, trade: updatedTrade } };
+    return { next: { ...remembered, trade: updatedTrade }, diagnostic: { result: "HOLD", reason: plan.explanation ?? "LION position active; no confirmed exit." } };
   }
 
   const { price, studies } = await getStudies(symbol, now);
@@ -468,8 +488,9 @@ async function inspectSymbol(
     : undefined;
   const plan = buildPaperTradePlan(symbol, studies, price, true, null, reentry, now);
   const waiting = { next: { ...remembered, trade: null } };
+  const wait = (reason: string, result = "WAIT") => ({ ...waiting, diagnostic: { result, reason } });
   // Flat: only an actionable BUY can open a virtual spot position.
-  if (plan.status !== "buy" && plan.status !== "strong-buy") return waiting;
+  if (plan.status !== "buy" && plan.status !== "strong-buy") return wait(plan.explanation ?? "No actionable LION entry.", plan.status.toUpperCase());
 
   const validConfirmation = plan.strategyMode === "partial-v1"
     ? plan.setup === "Trend Pullback" && plan.timeframe === "30m" && plan.triggerTimeframe === "30m" && plan.stopTimeframe === "1h" && plan.target !== null
@@ -480,26 +501,26 @@ async function inspectSymbol(
       : plan.triggerTimeframe === "15m" && (plan.stopTimeframe === "15m" || plan.stopTimeframe === "1h")
       && plan.stopTimeframe === plan.timeframe && (plan.confirmationBars === 1 || plan.confirmationBars === 2);
   if (!validConfirmation || plan.stopAnchorAt === undefined || plan.stopAnchorKind === undefined
-    || plan.setupClosedAt === undefined || plan.signalClosedAt === undefined) return waiting;
+    || plan.setupClosedAt === undefined || plan.signalClosedAt === undefined) return wait("Required closed-candle confirmation or stop anchor is missing.");
   const key = signalKey(plan, studies);
   const closedAt = plan.signalClosedAt ?? (plan.timeframe ? studies[plan.triggerTimeframe ?? plan.timeframe]?.closedAt : null);
-  if (!key || key === previous?.lastSignalKey || closedAt == null) return waiting;
+  if (!key || key === previous?.lastSignalKey || closedAt == null) return wait("Missing or already processed LION candle.");
 
   // After an exit, reject buy setups based on candles completed before (or
   // during) that exit. A newly closed candle may supply the next entry.
   if (previous?.lastExitAt !== undefined && (closedAt <= previous.lastExitAt || plan.setupClosedAt <= previous.lastExitAt))
-    return waiting;
+    return wait("LION setup predates the last exit.");
 
   // Lazy, shared official-calendar request for new entries only. Unknown
   // coverage is disclosed, never interpreted as absence of event risk.
   const eventCalendar = await calendar();
-  if (entryEventRisk(eventCalendar, Date.now())) return waiting;
+  if (entryEventRisk(eventCalendar, Date.now())) return wait("Scheduled event risk pause.");
   const newsNote = eventCalendar?.status === "live" ? "Selected scheduled releases checked" : "Limited or unavailable schedule coverage; review event risk";
   const finalPlan = plan.strategyMode
     ? buildPaperTradePlan(symbol, studies, await getLivePrice(symbol), true, null, reentry, Date.now())
     : plan;
-  if (finalPlan.status !== "buy" && finalPlan.status !== "strong-buy") return waiting;
-  if (finalPlan.signalClosedAt !== plan.signalClosedAt) return waiting;
+  if (finalPlan.status !== "buy" && finalPlan.status !== "strong-buy") return wait(finalPlan.explanation ?? "Live quote no longer qualifies.");
+  if (finalPlan.signalClosedAt !== plan.signalClosedAt) return wait("Signal candle changed during verification.");
   const nextTrade = newBuyTrade(finalPlan, plan.strategyMode ? Date.now() : now);
   return {
     next: { ...remembered, lastSignalKey: key, trade: nextTrade },
@@ -564,6 +585,7 @@ export async function runTechnicalAlerts(): Promise<{
     const state = readState(await redis(["GET", STATE_KEY]));
     const nextState: State = { ...state };
     const events: QueuedAlert[] = [];
+    const diagnostics: ScanDiagnostic[] = [];
     let failed = 0;
     let calendarRequest: Promise<CalendarResult | undefined> | undefined;
     const calendar = () => {
@@ -606,8 +628,10 @@ export async function runTechnicalAlerts(): Promise<{
       const symbol = symbols[index];
       if (result.status !== "fulfilled") {
         failed++;
+        diagnostics.push({ symbol, strategy: "LION", result: "ERROR", reason: "Market check failed; existing position retained." });
         return;
       }
+      diagnostics.push({ symbol, strategy: "LION", ...(result.value.diagnostic ?? (result.value.event ? { result: "SIGNAL", reason: result.value.event.message.split("\n")[0] } : { result: "WAIT", reason: "No new LION transition." })) });
       const subscriptionId = subscriptions[symbol];
       const previousCat = state[symbol]?.subscriptionId === subscriptionId ? state[symbol].cat : undefined;
       nextState[symbol] = { ...result.value.next, subscriptionId, ...(previousCat ? { cat: previousCat } : {}) };
@@ -624,8 +648,10 @@ export async function runTechnicalAlerts(): Promise<{
         // Existing CAT state stays intact. A CAT data failure cannot suppress
         // a completed LION event: the queue commits and drains before retry.
         failed++;
+        diagnostics.push({ symbol, strategy: "CAT", result: "ERROR", reason: "Market check failed; existing CAT position retained." });
         return;
       }
+      diagnostics.push({ symbol, strategy: "CAT", ...(result.value.diagnostic ?? (result.value.event ? { result: "SIGNAL", reason: result.value.event.message.split("\n")[0] } : { result: "WAIT", reason: "No new CAT transition." })) });
       const cat = result.value.next;
       if (cat.trade || cat.lastSignalClosedAt !== undefined || cat.lastExitAt !== undefined) {
         const lion = nextState[symbol]?.subscriptionId === subscriptionId
@@ -644,17 +670,26 @@ export async function runTechnicalAlerts(): Promise<{
     const activeEvents = events.filter((event) =>
       currentlyEnabled[event.symbol] === event.subscriptionId,
     );
-    const encodedEvents = activeEvents.map((event) => JSON.stringify(event));
+    const scannedAt = Date.now();
+    const scan: ScanSnapshot = { at: scannedAt, checked: symbols.length, queued: activeEvents.length, failed, diagnostics: diagnostics.filter(d => Boolean(currentlyEnabled[d.symbol])) };
+    const encodedEvents = activeEvents.flatMap(event => {
+      const queued = { ...event, generatedAt: scannedAt };
+      return [JSON.stringify(queued), JSON.stringify(auditAlert(queued, "queued", scannedAt))];
+    });
     if (
       (await redis([
         "EVAL",
         SAVE,
-        3,
+        5,
         LOCK_KEY,
         STATE_KEY,
         QUEUE_KEY,
+        MONITOR_HISTORY,
+        MONITOR_HEALTH,
         token,
         JSON.stringify(nextState),
+        JSON.stringify(scan),
+        failed === 0 ? String(scannedAt) : "",
         ...encodedEvents,
       ])) !== 1
     ) {
@@ -680,16 +715,24 @@ export async function runTechnicalAlerts(): Promise<{
       } catch {
         /* Remove malformed legacy queue records. */
       }
-      if (
-        alert &&
-        isPositionTransition(alert) &&
-        (await getTechnicalAlertSettings())[alert.symbol] === alert.subscriptionId
-      ) {
-        await deliverWhatsAppMessage(alert.message);
-        sent++;
+      let audit = "";
+      const test = alert?.kind === "test" && alert.symbol === "TEST" && alert.subscriptionId === "monitor-test" && alert.key.startsWith("test:");
+      if (alert && (test || (!alert.kind && isPositionTransition(alert) &&
+        (await getTechnicalAlertSettings())[alert.symbol] === alert.subscriptionId))) {
+        try {
+          const receipt = await deliverWhatsAppMessage(alert.message);
+          audit = JSON.stringify(auditAlert(alert, "accepted", Date.now(), receipt));
+          sent++;
+        } catch (error) {
+          // Keep the original queue item until the provider accepts it; diagnostic failure must not alter retry behavior.
+          try { await appendAudit(auditAlert(alert, "retrying", Date.now(), undefined, "Provider request failed; still queued for retry.")); } catch { /* Redis may be unavailable. */ }
+          throw error;
+        }
+      } else if (alert) {
+        audit = JSON.stringify(auditAlert(alert, "canceled", Date.now(), undefined, "Subscription no longer active or unsupported legacy event."));
       }
       if (
-        (await redis(["EVAL", ACK, 2, LOCK_KEY, QUEUE_KEY, token, raw])) !== 1
+        (await redis(["EVAL", ACK, 3, LOCK_KEY, QUEUE_KEY, MONITOR_HISTORY, token, raw, audit])) !== 1
       ) {
         throw new ApiError(
           "Technical alert queue acknowledgement failed.",

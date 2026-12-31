@@ -1,3 +1,4 @@
+import { refreshAlertMonitorProvider } from "../server/alert-monitor.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { runWalletAlerts } from "../server/wallet-alerts.js";
@@ -32,6 +33,7 @@ export default async function handler(
     const [wallet, technical] = await Promise.allSettled([
       runWalletAlerts(),
       runTechnicalAlerts(),
+      refreshAlertMonitorProvider(),
     ]);
     if (wallet.status === "rejected" || technical.status === "rejected") {
       response.statusCode = 503;

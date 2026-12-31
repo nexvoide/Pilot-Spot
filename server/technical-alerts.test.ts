@@ -83,6 +83,7 @@ import {
 
 let state: string | null;
 let queue: string[];
+let history: Record<string, unknown>[];
 let lock: string | null;
 const now = Date.UTC(2026, 11, 29, 6, 0);
 
@@ -121,6 +122,7 @@ beforeEach(() => {
   mocks.subscriptions = { BTCUSDT: "btc-subscription" };
   state = null;
   queue = [];
+  history = [];
   lock = null;
   mocks.ticker.mockResolvedValue({ price: "100" });
   mocks.klines.mockResolvedValue({
@@ -139,7 +141,7 @@ beforeEach(() => {
   mocks.study.mockReturnValue({ closedAt: now - 1 });
   mocks.build.mockReturnValue(buyPlan);
   mocks.updateStop.mockImplementation((trade) => trade);
-  mocks.deliver.mockResolvedValue(undefined);
+  mocks.deliver.mockImplementation(async () => ({ idMessage: "receipt-" + mocks.deliver.mock.calls.length, destinationKey: "group-key" }));
   mocks.calendar.mockResolvedValue({ events: [], recentEvents: [], status: "live", asOf: now, sources: [], coverage: "test" });
   mocks.redis.mockImplementation(async (command: (string | number)[]) => {
     const [action, key] = command;
@@ -155,9 +157,12 @@ beforeEach(() => {
       typeof key === "string" &&
       key.includes("redis.call('SET', KEYS[2]")
     ) {
-      if (lock !== command[6]) return 0;
-      state = String(command[7]);
-      queue.push(...command.slice(8).map(String));
+      if (lock !== command[8]) return 0;
+      state = String(command[9]);
+      for (let i = 12; i < command.length; i += 2) {
+        queue.push(String(command[i]));
+        history.unshift(JSON.parse(String(command[i + 1])));
+      }
       return 1;
     }
     if (
@@ -165,8 +170,9 @@ beforeEach(() => {
       typeof key === "string" &&
       key.includes("redis.call('LPOP'")
     ) {
-      if (lock !== command[5] || queue[0] !== command[6]) return 0;
+      if (lock !== command[6] || queue[0] !== command[7]) return 0;
       queue.shift();
+      if (command[8]) history.unshift(JSON.parse(String(command[8])));
       return 1;
     }
     if (
@@ -176,6 +182,10 @@ beforeEach(() => {
     ) {
       if (lock !== command[4]) return 0;
       lock = null;
+      return 1;
+    }
+    if (action === "EVAL" && String(key).includes("alert-monitor-append")) {
+      history.unshift(...command.slice(4).map(x => JSON.parse(String(x))));
       return 1;
     }
     throw new Error("Unexpected Redis command");
@@ -189,6 +199,15 @@ afterEach(() => {
 });
 
 describe("Technical Analysis WhatsApp alerts", () => {
+  it("sends a queued monitor test through the actual worker without an enabled asset", async () => {
+    mocks.subscriptions = {};
+    queue.push(JSON.stringify({ kind: "test", symbol: "TEST", subscriptionId: "monitor-test", key: "test:reference", generatedAt: now, positionOpenedAt: now, message: "CANDLELINE DELIVERY TEST" }));
+    await expect(runTechnicalAlerts()).resolves.toMatchObject({ sent: 1 });
+    expect(messages()).toEqual(["CANDLELINE DELIVERY TEST"]);
+    expect(queue).toEqual([]);
+    expect(history[0]).toMatchObject({ strategy: "TEST", stage: "accepted", providerId: "receipt-1" });
+  });
+
   it("opens one 30m Trend Pullback BUY, takes partial profit once, then closes the remaining position", async () => {
     mocks.researchEnabled = true;
     const fixture = JSON.parse(readFileSync("validation/partial/entry-fixtures.json", "utf8"))[0];
@@ -411,7 +430,7 @@ describe("Technical Analysis WhatsApp alerts", () => {
     mocks.deliver.mockRejectedValueOnce(new Error("provider unavailable"));
     await expect(runTechnicalAlerts()).rejects.toThrow("provider unavailable");
     expect(queue).toHaveLength(1);
-    mocks.deliver.mockResolvedValue(undefined);
+    mocks.deliver.mockImplementation(async () => ({ idMessage: "receipt-" + mocks.deliver.mock.calls.length, destinationKey: "group-key" }));
   mocks.calendar.mockResolvedValue({ events: [], recentEvents: [], status: "live", asOf: now, sources: [], coverage: "test" });
     await runTechnicalAlerts();
     expect(queue).toHaveLength(0);
@@ -701,6 +720,10 @@ describe("Independent CAT / LION WhatsApp streams", () => {
     expect((await runTechnicalAlerts())).toMatchObject({ sent: 2, queued: 2 });
     expect(messages()[0]).toContain("Alert Class: LION");
     expect(messages()[1]).toContain("CAT BUY SIGNAL");
+    const accepted = history.filter(x => x.stage === "accepted");
+    expect(accepted).toHaveLength(2);
+    expect(accepted.map(x => x.strategy).sort()).toEqual(["CAT", "LION"]);
+    expect(new Set(accepted.map(x => x.providerId)).size).toBe(2);
     expect(messages()[1]).toContain("validation incomplete");
     expect(messages()[1]).toContain("London Low");
     expect(messages()[1]).toContain("BTC: unavailable");

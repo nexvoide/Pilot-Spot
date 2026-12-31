@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import type { AlertReceipt } from "../shared/alert-monitor.js";
 import { z } from "zod";
 import { ApiError } from "./errors.js";
 import { getWalletDetails } from "./wallet-details.js";
@@ -179,7 +180,7 @@ function readState(raw: unknown): State {
 async function sendMessage(
   config: ReturnType<typeof configuration>,
   message: string,
-): Promise<void> {
+): Promise<AlertReceipt> {
   try {
     const response = await fetch(config.url, {
       method: "POST",
@@ -198,6 +199,7 @@ async function sendMessage(
       !data.idMessage
     )
       throw new Error("Invalid provider response");
+    return { idMessage: data.idMessage, destinationKey: createHash("sha256").update(config.group).digest("hex") };
   } catch {
     throw new ApiError(
       "WhatsApp alert delivery is temporarily unavailable.",
@@ -208,8 +210,36 @@ async function sendMessage(
 }
 
 /** Delivers through the same GREEN-API instance and WhatsApp group as Whale Tracking. */
-export async function deliverWhatsAppMessage(message: string): Promise<void> {
-  await sendMessage(configuration(), message);
+export async function deliverWhatsAppMessage(message: string): Promise<AlertReceipt> {
+  return sendMessage(configuration(), message);
+}
+
+/** Only return the configured group's receipt metadata; never expose token, URL, or group ID. */
+export async function getWhatsAppProviderInfo(includeJournal: boolean): Promise<{
+  state: string; destinationKey: string; journal: unknown[] | null;
+}> {
+  const config = configuration();
+  const destinationKey = createHash("sha256").update(config.group).digest("hex");
+  async function read(method: "getStateInstance" | "lastOutgoingMessages"): Promise<unknown> {
+    const url = new URL(config.url);
+    url.pathname = url.pathname.replace("/sendMessage/", "/" + method + "/");
+    if (method === "lastOutgoingMessages") url.searchParams.set("minutes", "1440");
+    const result = await fetch(url, { method: "GET", signal: AbortSignal.timeout(4500), redirect: "error" });
+    if (!result.ok) throw new Error("Provider status unavailable");
+    return result.json();
+  }
+  const [stateResult, journalResult] = await Promise.allSettled([
+    read("getStateInstance"), includeJournal ? read("lastOutgoingMessages") : Promise.resolve(null),
+  ]);
+  const stateData = stateResult.status === "fulfilled" ? stateResult.value : null;
+  const allowed = ["authorized", "notAuthorized", "blocked", "sleepMode", "starting", "yellowCard"];
+  const state = stateData && typeof stateData === "object" && "stateInstance" in stateData &&
+    typeof stateData.stateInstance === "string" && allowed.includes(stateData.stateInstance)
+    ? stateData.stateInstance : "unavailable";
+  const raw = journalResult.status === "fulfilled" ? journalResult.value : null;
+  const journal = Array.isArray(raw) ? raw.filter((r: unknown) => r && typeof r === "object" &&
+    "chatId" in r && r.chatId === config.group) : null;
+  return { state, destinationKey, journal };
 }
 
 export async function runWalletAlerts(): Promise<{

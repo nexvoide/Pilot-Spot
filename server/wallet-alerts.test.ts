@@ -23,7 +23,9 @@ vi.mock("./technical-alerts.js", () => ({
   }),
 }));
 
-import { runWalletAlerts } from "./wallet-alerts.js";
+vi.mock("./alert-monitor.js", () => ({ refreshAlertMonitorProvider: vi.fn().mockResolvedValue(undefined) }));
+
+import { runWalletAlerts, deliverWhatsAppMessage, getWhatsAppProviderInfo } from "./wallet-alerts.js";
 import handler from "../api/wallet-alerts.js";
 
 const address = "0x3ff54fd26855db3758d0b5ae7aed47440c47f705";
@@ -367,4 +369,18 @@ describe("wallet alerts", () => {
       technical: { checked: 1, sent: 0 },
     });
   });
+});
+
+it("retains the provider ID and reads only matching group status receipts", async () => {
+  const receipt = await deliverWhatsAppMessage("test alert");
+  expect(receipt.idMessage).toBe("message-id");
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ stateInstance: "authorized" })).mockResolvedValueOnce(Response.json([
+    { idMessage: "message-id", chatId: "123456@g.us", statusMessage: "delivered" },
+    { idMessage: "other", chatId: "99999@g.us", statusMessage: "read" },
+  ]));
+  const result = await getWhatsAppProviderInfo(true);
+  expect(result).toMatchObject({ state: "authorized", destinationKey: receipt.destinationKey, journal: [{ idMessage: "message-id", statusMessage: "delivered" }] });
+  expect(String(vi.mocked(fetch).mock.calls[1][0])).toContain("/getStateInstance/");
+  expect(String(vi.mocked(fetch).mock.calls[2][0])).toContain("/lastOutgoingMessages/");
+  expect(String(vi.mocked(fetch).mock.calls[2][0])).toContain("minutes=1440");
 });

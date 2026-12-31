@@ -70,5 +70,25 @@
     },
     "limitations": "CAT not validated profitable; not exact December 30 missed setup replay; not deployed remotely.",
     "document": "CAT_LION_UPDATE.md"
+  },
+  "alert_monitor_update": {
+    "date": "2026-12-31 PKT",
+    "baseline_archive": "Candleline-CAT-LION-Update.zip",
+    "route": "/alert-monitor",
+    "scope": "Technical CAT, LION and test messages; manager PIN; latest worker diagnostics; same Redis queue and GREEN-API provider receipts; no strategy-rule changes",
+    "verification": {
+      "production_build": "passed",
+      "typescript": "passed",
+      "scoped_eslint": "passed",
+      "full_suite": {
+        "passed": 464,
+        "failed": 1,
+        "known_baseline_failure": "Existing whale alert number format $2M versus $2.00M"
+      },
+      "additional_provider_integration_test": "passed",
+      "strategy_sources": "Five strategy engines byte-identical to baseline",
+      "live_deployment": "not performed"
+    },
+    "document": "ALERT_MONITOR_UPDATE.md"
   }
 }

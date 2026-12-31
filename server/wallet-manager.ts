@@ -1,3 +1,4 @@
+import { getAlertMonitor, enqueueAlertTest } from "./alert-monitor.js";
 import {
   createHash,
   createHmac,
@@ -142,6 +143,12 @@ export async function handleWalletManager(
       503,
       "MANAGER_NOT_CONFIGURED",
     );
+  // Same-site, read-only authenticated GET; browser GET fetch does not require an Origin header.
+  if (url.pathname === "/api/wallet-manager/alert-monitor" && request.method === "GET") {
+    if (request.headers["sec-fetch-site"] === "cross-site") throw new ApiError("Request origin is not allowed.", 403, "INVALID_ORIGIN");
+    if (!(await authenticated(request))) throw new ApiError("Enter your PIN to view alert delivery.", 401, "MANAGER_LOCKED");
+    return getAlertMonitor();
+  }
   checkOrigin(request, publicAccess);
   if (
     url.pathname === "/api/wallet-manager/unlock" &&
@@ -190,6 +197,10 @@ export async function handleWalletManager(
       401,
       "MANAGER_LOCKED",
     );
+  if (url.pathname === "/api/wallet-manager/alert-monitor-test" && request.method === "POST") {
+    await body(request); // fixed test only, with existing origin/session protection
+    return enqueueAlertTest();
+  }
   if (
     url.pathname === "/api/wallet-manager/tags" &&
     request.method === "POST"
