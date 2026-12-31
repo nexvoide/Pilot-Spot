@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   researchEnabled: false,
+  catEnabled: false,
   redis: vi.fn(),
   ticker: vi.fn(),
   klines: vi.fn(),
@@ -65,6 +66,15 @@ vi.mock("../src/features/technical-analysis/paper-strategy.js", async (importOri
   };
 });
 
+vi.mock("./cat-alerts.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./cat-alerts.js")>();
+  return {
+    ...actual,
+    inspectCatSymbol: (...args: Parameters<typeof actual.inspectCatSymbol>) => mocks.catEnabled
+      ? actual.inspectCatSymbol(...args) : Promise.resolve({ next: args[1] ?? { trade: null } }),
+  };
+});
+
 import {
   formatTechnicalBuyAlert,
   formatTechnicalSellAlert,
@@ -105,6 +115,7 @@ function messages(): string[] {
 
 beforeEach(() => {
   mocks.researchEnabled = false;
+  mocks.catEnabled = false;
   vi.useFakeTimers();
   vi.setSystemTime(now);
   mocks.subscriptions = { BTCUSDT: "btc-subscription" };
@@ -668,4 +679,139 @@ describe("Technical Analysis WhatsApp alerts", () => {
     expect(messages()).toHaveLength(1);
   });
 
+});
+
+
+describe("Independent CAT / LION WhatsApp streams", () => {
+  function useCatFixture() {
+    mocks.catEnabled = true;
+    const fixture = JSON.parse(readFileSync("validation/cat/fixtures.json", "utf8"))[0];
+    vi.setSystemTime(fixture.now);
+    mocks.subscriptions = { ZECUSDT: "zec-subscription" };
+    mocks.ticker.mockResolvedValue({ price: String(fixture.price) });
+    mocks.klines.mockImplementation(async (symbol, interval) => ({
+      candles: symbol !== "ZECUSDT" ? [] : interval === "15m" ? fixture.fifteen : interval === "1h" ? fixture.hourly : interval === "4h" ? fixture.broad : [],
+    }));
+    mocks.study.mockReturnValue({ closedAt: fixture.now - 1 });
+    mocks.build.mockReturnValue({ ...buyPlan, entry: fixture.price, stop: 500 });
+    return fixture;
+  }
+  it("sends both BUYs in the same scan, deduplicates each, then closes CAT without closing LION", async () => {
+    const fixture = useCatFixture();
+    expect((await runTechnicalAlerts())).toMatchObject({ sent: 2, queued: 2 });
+    expect(messages()[0]).toContain("Alert Class: LION");
+    expect(messages()[1]).toContain("CAT BUY SIGNAL");
+    expect(messages()[1]).toContain("validation incomplete");
+    expect(messages()[1]).toContain("London Low");
+    expect(messages()[1]).toContain("BTC: unavailable");
+    const opened = savedPair("ZECUSDT");
+    expect(opened.trade).not.toBeNull();
+    expect(opened.cat.trade).not.toBeNull();
+    expect(opened.cat.trade.stop).toBeGreaterThan(opened.trade.stop);
+    mocks.build.mockReturnValue({ status: "hold" });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    vi.setSystemTime(fixture.now + 60_000);
+    mocks.ticker.mockResolvedValue({ price: "510" });
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages().at(-1)).toContain("CAT STOP LOSS EXIT");
+    expect(savedPair("ZECUSDT").cat.trade).toBeNull();
+    expect(savedPair("ZECUSDT").trade).toEqual(opened.trade);
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    mocks.ticker.mockResolvedValue({ price: "499" });
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages().at(-1)).toContain("Alert Class: LION");
+    expect(savedPair("ZECUSDT").trade).toBeNull();
+  });
+  it("sends CAT BUY even on the same scan as an existing LION SELL", async () => {
+    const fixture = useCatFixture();
+    state = JSON.stringify({ ZECUSDT: { subscriptionId: "zec-subscription", lastSignalKey: "existing-lion", trade: {
+      entry: 520, stop: 500, target: null, setup: "Trend Pullback", timeframe: "15m", openedAt: fixture.now - 3600000,
+    } } });
+    mocks.build.mockReturnValue({ ...sellPlan, signalClosedAt: fixture.now - 1 });
+    expect((await runTechnicalAlerts()).sent).toBe(2);
+    expect(messages()[0]).toContain("SELL SIGNAL");
+    expect(messages()[0]).toContain("Alert Class: LION");
+    expect(messages()[1]).toContain("CAT BUY SIGNAL");
+    expect(savedPair("ZECUSDT").trade).toBeNull();
+    expect(savedPair("ZECUSDT").cat.trade.entry).toBe(fixture.price);
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+  });
+  it("sends LION BUY while CAT is already active (even if LION was previously flat)", async () => {
+    const fixture = useCatFixture();
+    mocks.build.mockReturnValue({ status: "wait" });
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()[0]).toContain("CAT BUY SIGNAL");
+    const catTrade = savedPair("ZECUSDT").cat.trade;
+    mocks.build.mockReturnValue({ ...buyPlan, entry: fixture.price, stop: 500 });
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()[1]).toContain("Alert Class: LION");
+    expect(savedPair("ZECUSDT").cat.trade).toEqual(catTrade);
+    expect(savedPair("ZECUSDT").trade).not.toBeNull();
+  });
+  it("keeps an open CAT position when LION reaches its higher stop", async () => {
+    const fixture = useCatFixture();
+    mocks.build.mockReturnValue({ ...buyPlan, entry: fixture.price, stop: 520 });
+    expect((await runTechnicalAlerts()).sent).toBe(2);
+    const cat = savedPair("ZECUSDT").cat.trade;
+    vi.setSystemTime(fixture.now + 60_000);
+    mocks.ticker.mockResolvedValue({ price: "518" });
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages().at(-1)).toContain("Alert Class: LION");
+    expect(savedPair("ZECUSDT").trade).toBeNull();
+    expect(savedPair("ZECUSDT").cat.trade).toEqual(cat);
+    mocks.build.mockReturnValue({ status: "hold" });
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+  });
+  it("still commits and sends CAT if LION data rejects", async () => {
+    useCatFixture();
+    let seen = 0;
+    const impl = mocks.klines.getMockImplementation()!;
+    mocks.klines.mockImplementation(async (symbol, interval, limit) => {
+      if (symbol === "ZECUSDT" && interval === "15m" && ++seen === 1) throw new Error("LION history unavailable");
+      return impl(symbol, interval, limit);
+    });
+    await expect(runTechnicalAlerts()).rejects.toMatchObject({ code: "TECHNICAL_ALERT_CHECK_INCOMPLETE" });
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0]).toContain("CAT BUY SIGNAL");
+    expect(savedPair("ZECUSDT").trade).toBeNull();
+    expect(savedPair("ZECUSDT").cat.trade).not.toBeNull();
+  });
+  it("preserves both positions and delivery order after rejected WhatsApp delivery", async () => {
+    useCatFixture();
+    mocks.deliver.mockRejectedValueOnce(new Error("provider unavailable"));
+    await expect(runTechnicalAlerts()).rejects.toThrow("provider unavailable");
+    expect(queue).toHaveLength(2);
+    expect(savedPair("ZECUSDT").cat.trade).not.toBeNull();
+    expect(savedPair("ZECUSDT").trade).not.toBeNull();
+    mocks.build.mockReturnValue({ status: "hold" });
+    expect((await runTechnicalAlerts())).toMatchObject({ queued: 0, sent: 2 });
+    expect(messages()[1]).toContain("Alert Class: LION");
+    expect(messages()[2]).toContain("CAT BUY SIGNAL");
+    expect(queue).toHaveLength(0);
+  });
+  it("clears both streams when the shared asset toggle turns OFF", async () => {
+    useCatFixture();
+    mocks.deliver.mockRejectedValueOnce(new Error("provider unavailable"));
+    await expect(runTechnicalAlerts()).rejects.toThrow("provider unavailable");
+    mocks.subscriptions = {};
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(JSON.parse(state ?? "{}")).toEqual({});
+    expect(queue).toHaveLength(0);
+  });
+  it("still commits and sends LION if CAT data rejects", async () => {
+    useCatFixture();
+    // LION passes through the mocked study even though one CAT-only peer is unavailable.
+    // Reject CAT's real scan via the calendar-independent rate-limited 15m request;
+    // the first call is LION's; the second is CAT's.
+    let seen = 0;
+    const impl = mocks.klines.getMockImplementation()!;
+    mocks.klines.mockImplementation(async (symbol, interval, limit) => {
+      if (symbol === "ZECUSDT" && interval === "15m" && ++seen === 2) throw new Error("CAT history unavailable");
+      return impl(symbol, interval, limit);
+    });
+    await expect(runTechnicalAlerts()).rejects.toMatchObject({ code: "TECHNICAL_ALERT_CHECK_INCOMPLETE" });
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0]).toContain("Alert Class: LION");
+    expect(savedPair("ZECUSDT").trade).not.toBeNull();
+  });
 });

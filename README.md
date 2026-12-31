@@ -1,3 +1,5 @@
+> **31 Dec 2026 — CAT + LION:** [Independent CAT and LION WhatsApp alerts](CAT_LION_UPDATE.md). Existing LION strategy remains unchanged; experimental CAT has its own lifecycle for BTC/ZEC/SOL. The asset toggle controls both. This document supersedes older one-position descriptions for those three pairs.
+
 > **Latest technical-analysis update (30 Dec 2026):** BTC/ZEC/SOL Trend Pullback with 30m confirmation, 50% profit target and protected remainder. [Deployment and validation notes](TREND_PULLBACK_UPDATE.md). Experimental strategy; validation incomplete. Existing position/alert settings retained.
 
 # Candlelane — Market workspace v12

@@ -44,5 +44,31 @@
       "production_build": "passed"
     },
     "document": "TREND_PULLBACK_UPDATE.md"
+  },
+  "cat_lion_update": {
+    "date": "2026-12-31 PKT",
+    "baseline_archive": "Candleline-Trend-Pullback-Update.zip",
+    "lion": "Original strategy engine byte-for-byte unchanged; label added to newly queued LION alerts",
+    "cat": "Experimental independent 15m EMA50 deep pullback recovery; optional as-of London/New York and peer liquidity context",
+    "cat_assets": [
+      "BTCUSDT",
+      "ZECUSDT",
+      "SOLUSDT"
+    ],
+    "position_isolation": "Two independent lifecycles per configured asset, simultaneous alerts allowed; own cooldown and dedup; existing Redis lock/atomic queue and subscription filter retained",
+    "validation": {
+      "production_build": "passed",
+      "final_server_types": "passed",
+      "scoped_eslint": "passed",
+      "full_suite": {
+        "passed": 455,
+        "failed": 1,
+        "known_baseline_failure": "server/wallet-alerts.test.ts: position value $2M vs expected $2.00M"
+      },
+      "historical_cat_fixture_tests": "passed",
+      "independent_worker_tests": "passed"
+    },
+    "limitations": "CAT not validated profitable; not exact December 30 missed setup replay; not deployed remotely.",
+    "document": "CAT_LION_UPDATE.md"
   }
 }

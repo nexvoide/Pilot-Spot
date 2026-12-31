@@ -1,3 +1,5 @@
+import { catStateSchema, inspectCatSymbol } from "./cat-alerts.js";
+import { catAssets } from "./cat-strategy.js";
 import { isPartialTrade, partialAssets, partialHistory, takePartialProfit, partialConfig } from "../src/features/technical-analysis/partial-strategy.js";
 import { intradaySetups, isIntradaySetup } from "../src/features/technical-analysis/intraday-paper.js";
 import { randomUUID } from "node:crypto";
@@ -71,6 +73,8 @@ const pairStateSchema = z.object({
   lastExitAt: z.number().int().positive().optional(),
   lastExitLevel: z.number().positive().optional(),
   trade: tradeSchema.nullable(),
+  // Existing trade/lastSignalKey remain the LION namespace. CAT never uses them.
+  cat: catStateSchema.optional(),
 });
 const stateSchema = z.record(z.string(), pairStateSchema);
 const queuedAlertSchema = z.object({
@@ -573,18 +577,31 @@ export async function runTechnicalAlerts(): Promise<{
       }
       return calendarRequest;
     };
-    const results = await Promise.allSettled(
-      symbols.map((symbol) =>
-        inspectSymbol(
-          symbol,
-          state[symbol]?.subscriptionId === subscriptions[symbol]
-            ? state[symbol]
-            : undefined,
-          Date.now(),
-          calendar,
+    const catSymbols = symbols.filter(symbol => catAssets.has(symbol));
+    // Same provider cache and existing subscription scope; peer 15m reads are
+    // context only, never subscriptions. Each strategy settles independently.
+    const [results, catResults] = await Promise.all([
+      Promise.allSettled(
+        symbols.map((symbol) =>
+          inspectSymbol(
+            symbol,
+            state[symbol]?.subscriptionId === subscriptions[symbol]
+              ? state[symbol]
+              : undefined,
+            Date.now(),
+            calendar,
+          ),
         ),
       ),
-    );
+      Promise.allSettled(catSymbols.map(symbol => inspectCatSymbol(
+        symbol, state[symbol]?.subscriptionId === subscriptions[symbol] ? state[symbol].cat : undefined,
+        Date.now(), {
+          candles: (asset, interval) => market.getKlines(asset, interval, interval === "4h" ? researchHistoryLimit : partialHistory + 1).then(r => r.candles),
+          price: getLivePrice,
+          calendar,
+        },
+      ))),
+    ]);
     results.forEach((result, index) => {
       const symbol = symbols[index];
       if (result.status !== "fulfilled") {
@@ -592,10 +609,30 @@ export async function runTechnicalAlerts(): Promise<{
         return;
       }
       const subscriptionId = subscriptions[symbol];
-      nextState[symbol] = { ...result.value.next, subscriptionId };
+      const previousCat = state[symbol]?.subscriptionId === subscriptionId ? state[symbol].cat : undefined;
+      nextState[symbol] = { ...result.value.next, subscriptionId, ...(previousCat ? { cat: previousCat } : {}) };
       if (result.value.event) {
-        events.push({ ...result.value.event, subscriptionId });
+        // Keep the existing LION message layout and title; add a visible class
+        // label, including to partial-profit and all protective/SELL exits.
+        events.push({ ...result.value.event, subscriptionId,
+          message: result.value.event.message.replace("\n\n", "\n\n🦁 *Alert Class: LION*\n") });
       }
+    });
+    catResults.forEach((result, index) => {
+      const symbol = catSymbols[index], subscriptionId = subscriptions[symbol];
+      if (result.status !== "fulfilled") {
+        // Existing CAT state stays intact. A CAT data failure cannot suppress
+        // a completed LION event: the queue commits and drains before retry.
+        failed++;
+        return;
+      }
+      const cat = result.value.next;
+      if (cat.trade || cat.lastSignalClosedAt !== undefined || cat.lastExitAt !== undefined) {
+        const lion = nextState[symbol]?.subscriptionId === subscriptionId
+          ? nextState[symbol] : { subscriptionId, lastSignalKey: null, trade: null };
+        nextState[symbol] = { ...lion, cat };
+      }
+      if (result.value.event) events.push({ ...result.value.event, subscriptionId });
     });
     for (const symbol of Object.keys(nextState)) {
       if (!symbols.includes(symbol)) delete nextState[symbol];
