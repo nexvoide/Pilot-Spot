@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AlertAudit, AlertClass, AlertMonitorSnapshot, DeliveryStage } from "../../../shared/alert-monitor";
+import { TerminalIcon } from "../technical-analysis/icons";
 import "./alert-monitor.css";
 
 class MonitorError extends Error {
@@ -84,11 +85,12 @@ export function AlertMonitorPage() {
   const filtered = history.filter(r => (filter === "ALL" || r.strategy === filter) &&
     (delivery === "all" || (delivery === "waiting" && isWaiting(r)) || (delivery === "delivered" && isDelivered(r)) || (delivery === "issues" && isProblem(r))));
   return <section className="am-page">
+    <div className="am-breadcrumb"><span>CANDLELANE</span><span aria-hidden="true">/</span><span>ALERT MONITOR</span></div>
     <header className="am-heading">
-      <div><h1>Alert Monitor</h1><p>Follow each signal from Candleline to your WhatsApp group.</p></div>
+      <div><h1>Alert Monitor<span className="am-title-dot" aria-hidden="true">.</span></h1><p>Follow each signal from Candleline to your WhatsApp group.</p></div>
       {authenticated && <div className="am-actions">
-        <button className="am-button" onClick={() => void monitor.refetch()} disabled={monitor.isFetching}><span aria-hidden="true">↻</span> {monitor.isFetching ? "Refreshing…" : "Refresh"}</button>
-        <button className="am-button" onClick={() => lock.mutate()} disabled={lock.isPending}>Lock</button>
+        <button className="am-button" onClick={() => void monitor.refetch()} disabled={monitor.isFetching}><TerminalIcon name="refresh" size={17} /> {monitor.isFetching ? "Refreshing…" : "Refresh"}</button>
+        <button className="am-button" onClick={() => lock.mutate()} disabled={lock.isPending}><TerminalIcon name="shield" size={17} /> Lock</button>
       </div>}
     </header>
     {auth.isPending ? <p role="status" className="am-panel">Checking access…</p> : auth.isError ? <div className="am-panel am-notice" role="alert">{auth.error.message} <button className="am-button" onClick={() => void auth.refetch()}>Retry</button></div> :
@@ -112,7 +114,7 @@ export function AlertMonitorPage() {
         </div>
         <div className="am-panel am-test-panel">
           <div><h2>End-to-end delivery test</h2><p>Queue a clearly labeled test in the same group and wait for the scheduled worker. It does not create a trading position.</p></div>
-          <button className="am-button am-primary" onClick={() => test.mutate()} disabled={test.isPending}>{test.isPending ? "Queuing…" : "Send test WhatsApp message"}</button>
+          <button className="am-button am-primary" onClick={() => test.mutate()} disabled={test.isPending}><TerminalIcon name="bell" size={18} />{test.isPending ? "Queuing…" : "Send test WhatsApp message"}</button>
           {test.data && <p className="am-test-feedback" role="status">Test {test.data.ref} queued. Look for its receipt below after the next scheduled scan.</p>}
           {test.isError && <p className="am-error" role="alert">{test.error.message}</p>}
         </div>

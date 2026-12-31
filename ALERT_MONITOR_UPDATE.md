@@ -23,3 +23,6 @@ The monitor records CAT, LION and test events after installation. Whale-alert de
 The real GREEN-API credentials, remote Redis and production schedule are not used for development validation. Confirm live delivery by running the above test after deploying.
 
 Official provider references: https://green-api.com/en/docs/api/receiving/technology-http-api/LastOutgoingMessages/ and https://green-api.com/en/docs/api/account/GetStateInstance/
+
+## Dark interface follow-up
+The monitor uses the same charcoal and mint design as Market Analysis. All server, queue, provider, strategy and alert settings logic is unchanged. The production build and 43 focused tests passed. The live browser rendering was not verified in the development environment. Deploy this ZIP to Vercel and accept the PWA update prompt or hard refresh after deployment.

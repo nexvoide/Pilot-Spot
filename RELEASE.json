@@ -90,5 +90,20 @@
       "live_deployment": "not performed"
     },
     "document": "ALERT_MONITOR_UPDATE.md"
+  },
+  "alert_monitor_ui_update": {
+    "date": "2026-12-31 PKT",
+    "baseline_archive": "Candleline-Alert-Monitor-Update.zip",
+    "scope": "Alert Monitor visual theme and route-specific shell layout only",
+    "changes": "Match Market Analysis dark surface, mint controls, typography, borders, header spacing, responsive cards and tables, and accessible contrast.",
+    "validation": {
+      "production_build": "passed",
+      "focused_tests_passed": 43,
+      "eslint": "passed",
+      "palette_check": "13 shared Market Analysis colors; checked six representative text/background pairs at 4.5:1 or higher",
+      "backend_sources": "byte-identical to baseline",
+      "live_browser_preview": "not performed; local browser executable unavailable",
+      "live_deployment": "not performed"
+    }
   }
 }

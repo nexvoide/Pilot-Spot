@@ -28,6 +28,18 @@ describe('Candlelane navigation', () => {
     fireEvent.pointerDown(document.body);
     expect(screen.getByRole('button', { name: 'Research' })).toHaveAttribute('aria-expanded', 'false');
   });
+  it('applies the dedicated dark workspace layout only to Alert Monitor', () => {
+    open();
+    const trading = screen.getByRole('button', { name: 'Trading' });
+    fireEvent.click(trading);
+    fireEvent.click(screen.getByRole('link', { name: /Alert Monitor Verify WhatsApp delivery/ }));
+    const shell = screen.getByRole('main').closest('.app-shell');
+    expect(shell).toHaveClass('app-shell-monitor');
+    expect(trading).toHaveClass('is-active');
+    expect(document.title).toBe('Candlelane · Alert Monitor');
+    fireEvent.click(screen.getByRole('link', { name: 'Overview' }));
+    expect(shell).not.toHaveClass('app-shell-monitor');
+  });
   it('supports keyboard opening, escape focus restoration and closing after navigation', async () => {
     open();
     const button=screen.getByRole('button', { name: 'Trading' });

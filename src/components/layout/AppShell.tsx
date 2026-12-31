@@ -47,7 +47,7 @@ export function AppShell() {
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
   }, [openGroup, mobileOpen]);
 
-  return <div className={`app-shell${pathname.startsWith('/technical-analysis') ? ' app-shell-terminal' : ''}`}>
+  return <div className={`app-shell${pathname.startsWith('/technical-analysis') ? ' app-shell-terminal' : pathname.startsWith('/alert-monitor') ? ' app-shell-monitor' : ''}`}>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className="site-header" ref={headerRef}>
       <div className="site-header-inner">
