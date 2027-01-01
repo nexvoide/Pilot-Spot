@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   researchEnabled: false,
+  enforceEagle: false,
   catEnabled: false,
   redis: vi.fn(),
   ticker: vi.fn(),
@@ -61,6 +62,10 @@ vi.mock("../src/features/technical-analysis/paper-strategy.js", async (importOri
     ...actual,
     buildPaperTradePlan: (...args: Parameters<typeof actual.buildPaperTradePlan>) => mocks.researchEnabled
       ? actual.buildPaperTradePlan(...args) : mocks.build(args[1], args[2], args[3], args[4], args[5]),
+    // Historical mock plans intentionally exercise the generic persisted lifecycle; real
+    // selector and strict-gate tests below use the production EAGLE-only admission check.
+    isEagleEntryPlan: (plan: Parameters<typeof actual.isEagleEntryPlan>[0]) =>
+      mocks.researchEnabled || mocks.enforceEagle ? actual.isEagleEntryPlan(plan) : true,
     updatePaperTradeStop: (...args: Parameters<typeof actual.updatePaperTradeStop>) => mocks.researchEnabled
       ? actual.updatePaperTradeStop(...args) : mocks.updateStop(args[0], args[1][args[0].stopTimeframe ?? args[0].timeframe], args[2], args[3]),
   };
@@ -116,6 +121,7 @@ function messages(): string[] {
 
 beforeEach(() => {
   mocks.researchEnabled = false;
+  mocks.enforceEagle = false;
   mocks.catEnabled = false;
   vi.useFakeTimers();
   vi.setSystemTime(now);
@@ -276,6 +282,63 @@ describe("Technical Analysis WhatsApp alerts", () => {
     expect(savedPair(symbol).trade).toBeNull();
     expect((await runTechnicalAlerts()).sent).toBe(0);
     expect(history.filter(h=>h.stage==="accepted").every(h=>h.strategy==="EAGLE")).toBe(true);
+  });
+
+  it.each(["SUIUSDT", "ETHUSDT", "XAUUSDT", "XAGUSDT"])("uses real EAGLE entry routing and full history for %s, including untuned assets", async symbol => {
+    mocks.researchEnabled = true;
+    // Reuse an existing positive historical fixture only to verify cross-asset
+    // routing. This is not a historical performance test for the named asset.
+    const f=JSON.parse(readFileSync("validation/hybrid/entry-fixtures.json","utf8")).find((x:{kind:string})=>x.kind==="early");
+    vi.setSystemTime(f.now);
+    mocks.subscriptions={[symbol]:"global-eagle"};
+    mocks.study.mockImplementation((_candles,interval)=>({candles:f.bars[interval]??[],fresh:true,sufficient:true,interval,closedAt:f.bars[interval]?.at(-1)?.closeTime}));
+    mocks.ticker.mockResolvedValue({price:String(f.price)});
+    mocks.metalQuote.mockResolvedValue({price:f.price});
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    const trade=savedPair(symbol).trade;
+    expect(trade).toMatchObject({strategyMode:"protect-v1",alertClass:"EAGLE",timeframe:"15m"});
+    expect(messages()[0]).toContain("Alert Class: EAGLE");
+    expect(messages()[0]).not.toContain("Alert Class: LION");
+    const feed=symbol.startsWith("XA")?mocks.metalCandles:mocks.klines;
+    expect(feed.mock.calls.map(call=>call[1])).toEqual(["5m","15m","30m","1h","4h"]);
+    if(!symbol.startsWith("XA")) expect(feed.mock.calls.find(call=>call[1]==="30m")?.[2]).toBe(651);
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    mocks.ticker.mockResolvedValue({price:String(trade.stop)});
+    mocks.metalQuote.mockResolvedValue({price:trade.stop});
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages().at(-1)).toContain("Alert Class: EAGLE");
+    expect(savedPair(symbol).trade).toBeNull();
+  });
+
+  it("refuses a retired legacy BUY plan even on SUI",async()=>{
+    mocks.enforceEagle=true;
+    mocks.subscriptions={SUIUSDT:"sui-subscription"};
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(savedPair("SUIUSDT").trade).toBeNull();
+    expect(mocks.deliver).not.toHaveBeenCalled();
+  });
+
+  it("never falls back to legacy entries if an enabled untested asset lacks data",async()=>{
+    mocks.researchEnabled=true;
+    mocks.subscriptions={SUIUSDT:"sui-subscription",XAUUSDT:"gold-subscription"};
+    mocks.study.mockReturnValue({candles:[],fresh:false,sufficient:false});
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(savedPair("SUIUSDT").trade).toBeNull();
+    expect(savedPair("XAUUSDT").trade).toBeNull();
+    expect(mocks.build).not.toHaveBeenCalled();
+  });
+
+  it("retains a previously opened SUI LION exit without re-entering the old strategy",async()=>{
+    mocks.researchEnabled=true;
+    mocks.subscriptions={SUIUSDT:"sui-subscription"};
+    state=JSON.stringify({SUIUSDT:{subscriptionId:"sui-subscription",lastSignalKey:"old",trade:{entry:1,stop:.95,initialStop:.95,target:1.1,setup:"Trend Pullback",timeframe:"15m",openedAt:now-1000}}});
+    mocks.ticker.mockResolvedValue({price:".94"});
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()[0]).toContain("Alert Class: LION");
+    expect(messages()[0]).toContain("STOP LOSS EXIT");
+    mocks.study.mockReturnValue({candles:[],fresh:false,sufficient:false});
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(savedPair("SUIUSDT").trade).toBeNull();
   });
 
   it("notifies a raised hourly stop once without another buy or sell",async()=>{

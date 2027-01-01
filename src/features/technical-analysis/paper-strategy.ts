@@ -20,8 +20,8 @@ const FIFTEEN = 900_000;
 const COST_PER_SIDE = .0015;
 type Studies = Partial<Record<TerminalInterval, TechnicalStudy>>;
 
-export function usesResearchPaperStrategy(symbol: string, trade?: TrackedTrade | null): boolean {
-  return trade ? (isProtectTrade(trade) || isLadderTrade(trade) || isPartialTrade(trade) || trade.setup === researchSetup || isIntradaySetup(trade.setup)) : researchAssets.has(symbol);
+export function usesResearchPaperStrategy(trade?: TrackedTrade | null): boolean {
+  return !trade || isProtectTrade(trade) || isLadderTrade(trade) || isPartialTrade(trade) || trade.setup === researchSetup || isIntradaySetup(trade.setup);
 }
 
 /** Match pandas adjust=false exponential weighting in research.py. */
@@ -65,7 +65,7 @@ export function buildE1PaperTradePlan(
   symbol: string, studies: Studies, price: number | null, dataCurrent: boolean,
   trade?: TrackedTrade | null, reentry?: ReentryContext, now = Date.now(),
 ): TradePlan {
-  if (!usesResearchPaperStrategy(symbol, trade)) return buildTradePlan(studies, price, dataCurrent, trade, reentry);
+  if (trade ? !usesResearchPaperStrategy(trade) : !researchAssets.has(symbol)) return buildTradePlan(studies, price, dataCurrent, trade, reentry);
   if (!dataCurrent || price === null || !Number.isFinite(price) || price <= 0) {
     return basePlan('unavailable', 'A current quote is required. The research candidate is not approved for live trading.', trade);
   }
@@ -114,12 +114,16 @@ export function buildE1PaperTradePlan(
   };
 }
 
-/** EAGLE is the sole new-entry evaluator for the tested assets. Existing positions keep their exit rules. */
+export function isEagleEntryPlan(plan: TradePlan): boolean {
+  return plan.alertClass === 'EAGLE' && plan.strategyMode === 'protect-v1';
+}
+
+/** EAGLE is the sole new-entry evaluator for every asset. Existing positions keep their exit rules. */
 export function buildPaperTradePlan(symbol: string, studies: Studies, price: number|null, dataCurrent: boolean,
   trade?: TrackedTrade|null, reentry?: ReentryContext, now=Date.now()): TradePlan {
   if (trade?.setup === researchSetup) return buildE1PaperTradePlan(symbol,studies,price,dataCurrent,trade,reentry,now);
   if (isProtectTrade(trade)) return {...buildProtectPlan(studies,price,dataCurrent,trade,reentry,now),alertClass:trade?.alertClass};
-  if (!trade && partialAssets.has(symbol)) {
+  if (!trade) {
     // One plan and one position namespace, not concurrent LION and EAGLE engines.
     const plan=buildHybridProtectPlan(studies,price,dataCurrent,null,reentry,now);
     return {...plan,alertClass:'EAGLE', ...(plan.status==='buy'?{title:'BUY · EAGLE Trend Pullback'}:{})};

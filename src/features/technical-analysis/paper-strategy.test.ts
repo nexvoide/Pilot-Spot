@@ -42,8 +42,8 @@ describe('E1 research paper strategy', () => {
   });
   it('preserves existing strategy for old positions, and live stop precedes history',()=>{
     const p=position();
-    expect(usesResearchPaperStrategy('BTCUSDT',{...p,setup:'Trend Pullback',timeframe:'15m'})).toBe(false);
-    expect(usesResearchPaperStrategy('XAUUSDT',null)).toBe(false);
+    expect(usesResearchPaperStrategy({...p,setup:'Trend Pullback',timeframe:'15m'})).toBe(false);
+    expect(usesResearchPaperStrategy(null)).toBe(true);
     expect(buildE1PaperTradePlan('BTCUSDT',{},96,true,p,undefined,NOW+2000).status).toBe('sell');
   });
   it('checks completed 4H support break only for a tracked position',()=>{

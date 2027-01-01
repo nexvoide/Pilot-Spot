@@ -5,7 +5,7 @@ import { auditAlert, appendAudit, MONITOR_HISTORY, MONITOR_HEALTH, MONITOR_LIMIT
 import type { ScanDiagnostic, ScanSnapshot } from "../shared/alert-monitor.js";
 import { catStateSchema, inspectCatSymbol } from "./cat-alerts.js";
 import { catAssets } from "./cat-strategy.js";
-import { isPartialTrade, partialAssets, partialHistory, takePartialProfit, partialConfig } from "../src/features/technical-analysis/partial-strategy.js";
+import { isPartialTrade, partialHistory, takePartialProfit, partialConfig } from "../src/features/technical-analysis/partial-strategy.js";
 import { intradaySetups, isIntradaySetup } from "../src/features/technical-analysis/intraday-paper.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -20,7 +20,7 @@ import {
   type TrackedTrade,
   type StopAnchorKind,
 } from "../src/features/technical-analysis/engine.js";
-import { buildPaperTradePlan, updatePaperTradeStop, researchAssets, researchHistoryLimit, researchSetup } from "../src/features/technical-analysis/paper-strategy.js";
+import { buildPaperTradePlan, isEagleEntryPlan, updatePaperTradeStop, researchAssets, researchHistoryLimit, researchSetup } from "../src/features/technical-analysis/paper-strategy.js";
 import { ApiError } from "./errors.js";
 import { MarketDataService } from "./market-data-service.js";
 import { MetalsDataService } from "./metals-data.js";
@@ -33,7 +33,7 @@ import { entryEventRisk, type CalendarResult } from "../shared/market-calendar.j
 const LOCK_KEY = "spot-ladder:technical-alerts:lock:v1";
 const STATE_KEY = "spot-ladder:technical-alerts:state:v1";
 const QUEUE_KEY = "spot-ladder:technical-alerts:queue:v1";
-const SCAN_INTERVALS: readonly TerminalInterval[] = ["5m", "15m", "1h", "4h"];
+const SCAN_INTERVALS: readonly TerminalInterval[] = ["5m", "15m", "30m", "1h", "4h"];
 const SCAN_LIMIT = 300;
 const SAVE = `-- technical-monitor-save
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
@@ -293,7 +293,7 @@ async function getStudies(
   studies: Partial<Record<TerminalInterval, TechnicalStudy>>;
 }> {
   const isMetal = metalMarkets.some((item) => item.symbol === symbol);
-  const intervals: readonly TerminalInterval[] = partialAssets.has(symbol) ? [...SCAN_INTERVALS, "30m"] : SCAN_INTERVALS;
+  const intervals = SCAN_INTERVALS;
   const candlePromises: Promise<MarketCandle[]>[] = intervals.map(
     (interval) =>
       isMetal
@@ -301,7 +301,7 @@ async function getStudies(
             .getCandles(symbol, interval)
             .then((result) => (result as { candles: MarketCandle[] }).candles)
         : market
-            .getKlines(symbol, interval, researchHistory && interval === "4h" ? researchHistoryLimit : partialAssets.has(symbol) && interval !== "5m" ? partialHistory + 1 : SCAN_LIMIT)
+            .getKlines(symbol, interval, researchHistory && interval === "4h" ? researchHistoryLimit : interval !== "5m" ? partialHistory + 1 : SCAN_LIMIT)
             .then((result) => result.candles),
   );
   const datasets = await Promise.all(candlePromises);
@@ -563,7 +563,7 @@ async function inspectSymbol(
 
   // Legacy CAT is exit-only. Do not open a new primary position while an
   // already-tracked CAT position still needs management for this asset.
-  if (previous?.cat?.trade && partialAssets.has(symbol)) return { next: { ...remembered, trade: null }, diagnostic: { result: "HOLD", reason: "Waiting for legacy CAT position to close; no new EAGLE entry." } };
+  if (previous?.cat?.trade) return { next: { ...remembered, trade: null }, diagnostic: { result: "HOLD", reason: "Waiting for legacy CAT position to close; no new EAGLE entry." } };
   const { price, studies } = await getStudies(symbol, now);
   const reentry = previous?.lastExitAt !== undefined
     ? { lastExitAt: previous.lastExitAt, lastExitLevel: previous.lastExitLevel }
@@ -574,6 +574,8 @@ async function inspectSymbol(
   // Flat: only an actionable BUY can open a virtual spot position.
   if (plan.status !== "buy" && plan.status !== "strong-buy") return wait(plan.explanation ?? "No actionable entry.", plan.status.toUpperCase());
 
+  // Fail closed if a retired strategy ever supplies a new-entry plan.
+  if (!isEagleEntryPlan(plan)) return wait("Only EAGLE may open new positions.");
   const validConfirmation = plan.strategyMode === "protect-v1"
     ? plan.setup === "Trend Pullback" && (plan.timeframe === "30m" || (plan.alertClass === "EAGLE" && plan.timeframe === "15m")) && plan.triggerTimeframe === plan.timeframe && plan.stopTimeframe === "1h" && plan.target !== null
     : plan.strategyMode === "partial-v1" || plan.strategyMode === "ladder-v1"
@@ -604,7 +606,7 @@ async function inspectSymbol(
     ? buildPaperTradePlan(symbol, studies, await getLivePrice(symbol), true, null, reentry, Date.now())
     : plan;
   if (finalPlan.status !== "buy" && finalPlan.status !== "strong-buy") return wait(finalPlan.explanation ?? "Live quote no longer qualifies.");
-  if (finalPlan.signalClosedAt !== plan.signalClosedAt || signalKey(finalPlan, studies) !== key || finalPlan.strategyMode !== plan.strategyMode || finalPlan.alertClass !== plan.alertClass) return wait("Signal changed during verification; check again on the next scan.");
+  if (!isEagleEntryPlan(finalPlan) || finalPlan.signalClosedAt !== plan.signalClosedAt || signalKey(finalPlan, studies) !== key || finalPlan.strategyMode !== plan.strategyMode || finalPlan.alertClass !== plan.alertClass) return wait("Signal changed during verification; check again on the next scan.");
   const nextTrade = newBuyTrade(finalPlan, plan.strategyMode ? Date.now() : now);
   return {
     next: { ...remembered, lastSignalKey: key, trade: nextTrade },
@@ -717,12 +719,12 @@ export async function runTechnicalAlerts(): Promise<{
       if (result.status !== "fulfilled") {
         failed++;
         const prior=state[symbol]?.subscriptionId===subscriptions[symbol]?state[symbol]?.trade:null;
-        diagnostics.push({ symbol, strategy: prior?.alertClass === "EAGLE" || (!prior && partialAssets.has(symbol)) ? "EAGLE" : "LION", result: "ERROR", reason: "Market check failed; existing position retained." });
+        diagnostics.push({ symbol, strategy: prior?.alertClass === "EAGLE" || !prior ? "EAGLE" : "LION", result: "ERROR", reason: "Market check failed; existing position retained." });
         return;
       }
       const prior = state[symbol]?.subscriptionId === subscriptions[symbol] ? state[symbol]?.trade : null;
       const lifecycle = result.value.next.trade ?? prior;
-      const strategy = lifecycle?.alertClass === "EAGLE" || (!lifecycle && partialAssets.has(symbol)) ? "EAGLE" : "LION";
+      const strategy = lifecycle?.alertClass === "EAGLE" || !lifecycle ? "EAGLE" : "LION";
       diagnostics.push({ symbol, strategy, ...(result.value.diagnostic ?? (result.value.event ? { result: "SIGNAL", reason: result.value.event.message.split("\n")[0] } : { result: "WAIT", reason: "No new trade transition." })) });
       const subscriptionId = subscriptions[symbol];
       const previousCat = state[symbol]?.subscriptionId === subscriptionId ? state[symbol].cat : undefined;

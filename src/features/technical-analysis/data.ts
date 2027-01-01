@@ -1,4 +1,5 @@
 import { researchAssets, researchHistoryLimit } from "./paper-strategy";
+import { partialHistory } from "./partial-strategy";
 import { useEffect, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -34,7 +35,7 @@ export function useTerminalMarket(symbol: string) {
   const feedEnabled = true;
   const queries = useQueries({ queries: terminalIntervals.map((interval) => ({
     queryKey: candleKey(symbol, interval), queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const path = isMetal ? `/api/technical/metals/candles?symbol=${symbol}&interval=${interval}` : `/api/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=${researchAssets.has(symbol) && interval === "4h" ? researchHistoryLimit : 650}`;
+      const path = isMetal ? `/api/technical/metals/candles?symbol=${symbol}&interval=${interval}` : `/api/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=${researchAssets.has(symbol) && interval === "4h" ? researchHistoryLimit : partialHistory + 1}`;
       const response = candlesSchema.parse(await request(path, signal));
       if (response.symbol !== symbol) throw new Error('The response did not match the selected coin.');
       return response;
@@ -91,7 +92,7 @@ export function useTerminalStream(symbol: string) {
             client.setQueryData<z.infer<typeof candlesSchema>>(candleKey(symbol, k.i), (prev) => {
               if (!prev) return prev;
               const merged = new Map(prev.candles.map((c) => [c.openTime, c])); merged.set(candle.data.openTime, candle.data);
-              return { ...prev, candles: [...merged.values()].sort((a, b) => a.openTime - b.openTime).slice(-(researchAssets.has(symbol) && k.i === "4h" ? researchHistoryLimit : 650)) };
+              return { ...prev, candles: [...merged.values()].sort((a, b) => a.openTime - b.openTime).slice(-(researchAssets.has(symbol) && k.i === "4h" ? researchHistoryLimit : metalMarket(symbol) ? partialHistory : partialHistory + 1)) };
             });
           }
         } catch { /* Invalid events never become prices or signals. */ }
