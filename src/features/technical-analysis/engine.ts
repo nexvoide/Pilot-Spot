@@ -207,8 +207,13 @@ export interface TrackedTrade {
   openedAt: number;
   stopTimeframe?: TerminalInterval;
   entryReference?: number;
-  strategyMode?: 'partial-v1';
+  strategyMode?: 'partial-v1' | 'ladder-v1' | 'protect-v1';
+  /** New EAGLE entries share protected exits; absence indicates a legacy position. */
+  alertClass?: 'EAGLE';
+  targets?: number[];
+  targetStage?: number;
   partialTakenAt?: number;
+  profitLockAt?: number;
   partialPrice?: number;
   researchHighest?: number;
   researchTrailClosedAt?: number;
@@ -241,9 +246,13 @@ export interface TradePlan {
   explanation: string;
   checks: SignalCheck[];
   tracked: boolean;
-  strategyMode?: 'research-e1' | 'research-i2' | 'partial-v1';
+  strategyMode?: 'research-e1' | 'research-i2' | 'partial-v1' | 'ladder-v1' | 'protect-v1';
+  alertClass?: 'EAGLE';
+  targets?: number[];
+  targetStage?: number;
   exitReason?: 'Time limit' | 'Structural breakdown' | 'SL hit';
   partialTaken?: boolean;
+  profitProtected?: boolean;
 }
 
 export interface ReentryContext { lastExitAt: number; lastExitLevel?: number }

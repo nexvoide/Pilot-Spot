@@ -1,3 +1,6 @@
+import { buildProtectPlan, updateProtectStop, isProtectTrade } from './protect-strategy.js';
+import { buildHybridProtectPlan } from './hybrid-protect-strategy.js';
+import { buildLadderPlan, updateLadderStop, isLadderTrade } from './ladder-strategy.js';
 import { buildPartialPlan, updatePartialStop, isPartialTrade, partialAssets } from './partial-strategy.js';
 import { buildIntradayPlan, updateIntradayStop, isIntradaySetup } from "./intraday-paper.js";
 /** Research Round 1 E1. Experimental tracking only; no live order execution.
@@ -18,7 +21,7 @@ const COST_PER_SIDE = .0015;
 type Studies = Partial<Record<TerminalInterval, TechnicalStudy>>;
 
 export function usesResearchPaperStrategy(symbol: string, trade?: TrackedTrade | null): boolean {
-  return trade ? (isPartialTrade(trade) || trade.setup === researchSetup || isIntradaySetup(trade.setup)) : researchAssets.has(symbol);
+  return trade ? (isProtectTrade(trade) || isLadderTrade(trade) || isPartialTrade(trade) || trade.setup === researchSetup || isIntradaySetup(trade.setup)) : researchAssets.has(symbol);
 }
 
 /** Match pandas adjust=false exponential weighting in research.py. */
@@ -111,16 +114,25 @@ export function buildE1PaperTradePlan(
   };
 }
 
-/** New tested-asset entries use the partial-exit candidate. Previously opened positions retain their rules. */
+/** EAGLE is the sole new-entry evaluator for the tested assets. Existing positions keep their exit rules. */
 export function buildPaperTradePlan(symbol: string, studies: Studies, price: number|null, dataCurrent: boolean,
   trade?: TrackedTrade|null, reentry?: ReentryContext, now=Date.now()): TradePlan {
   if (trade?.setup === researchSetup) return buildE1PaperTradePlan(symbol,studies,price,dataCurrent,trade,reentry,now);
-  if (isPartialTrade(trade) || (!trade && partialAssets.has(symbol))) return buildPartialPlan(studies,price,dataCurrent,trade,reentry,now);
+  if (isProtectTrade(trade)) return {...buildProtectPlan(studies,price,dataCurrent,trade,reentry,now),alertClass:trade?.alertClass};
+  if (!trade && partialAssets.has(symbol)) {
+    // One plan and one position namespace, not concurrent LION and EAGLE engines.
+    const plan=buildHybridProtectPlan(studies,price,dataCurrent,null,reentry,now);
+    return {...plan,alertClass:'EAGLE', ...(plan.status==='buy'?{title:'BUY · EAGLE Trend Pullback'}:{})};
+  }
+  if (isLadderTrade(trade)) return buildLadderPlan(studies,price,dataCurrent,trade,reentry,now);
+  if (isPartialTrade(trade)) return buildPartialPlan(studies,price,dataCurrent,trade,reentry,now);
   if (trade && isIntradaySetup(trade.setup)) return buildIntradayPlan(studies,price,dataCurrent,trade,reentry,now);
   return buildTradePlan(studies,price,dataCurrent,trade,reentry);
 }
 
 export function updatePaperTradeStop(trade: TrackedTrade, studies: Studies, price: number, now = Date.now()): TrackedTrade {
+  if (isProtectTrade(trade)) return updateProtectStop(trade,studies,price,now);
+  if (isLadderTrade(trade)) return updateLadderStop(trade, studies, price, now);
   if (isPartialTrade(trade)) return updatePartialStop(trade, studies, price, now);
   if (isIntradaySetup(trade.setup)) return updateIntradayStop(trade, studies, price, now);
   if (trade.setup !== researchSetup) return updateTrackedTradeStop(trade, studies[trade.stopTimeframe ?? trade.timeframe], price, now);

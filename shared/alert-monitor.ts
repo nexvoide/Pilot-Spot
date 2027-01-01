@@ -1,4 +1,4 @@
-export type AlertClass = "LION" | "CAT" | "TEST";
+export type AlertClass = "EAGLE" | "LION" | "CAT" | "TEST";
 export type DeliveryStage = "queued" | "retrying" | "accepted" | "pending" | "sent" | "delivered" | "read" | "failed" | "restricted" | "canceled";
 export interface AlertReceipt {
   idMessage: string;
@@ -20,7 +20,7 @@ export interface AlertAudit {
 }
 export interface ScanDiagnostic {
   symbol: string;
-  strategy: "LION" | "CAT";
+  strategy: "EAGLE" | "LION" | "CAT";
   result: string;
   reason: string;
 }

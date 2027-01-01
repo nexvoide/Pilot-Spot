@@ -25,22 +25,22 @@ function readings(study:TechnicalStudy|undefined, now:number, step:number):Readi
   const r=intradayReadings(bars);
   return last(r).atr>0 && r.every(c=>Number.isFinite(c.atr)) ? r : null;
 }
-function qualifies(f:Reading[],h:Reading[],w:Reading[],i:number):boolean {
+function qualifies(f:Reading[],h:Reading[],w:Reading[],i:number,protectedEntry=false):boolean {
   const c=f[i], p=f[i-1];
   const hi=h.filter(a=>a.closeTime<=c.closeTime).length-1, wi=w.filter(a=>a.closeTime<=c.closeTime).length-1;
-  if (hi<12 || wi<3) return false;
+  if (hi<12 || wi<(protectedEntry?6:3)) return false;
   const a=h[hi], broad=w[wi], span=c.high-c.low;
   // 4H context 3, 1H shape 2; exact rolling windows of the frozen research rules.
-  const context=broad.close>=broad.e50 && broad.e50>=w[wi-3].e50;
+  const context=protectedEntry ? broad.e21>broad.e50 && broad.e50>w[wi-6].e50 && broad.atr>0 : broad.close>=broad.e50 && broad.e50>=w[wi-3].e50;
   const near=h.slice(hi-5,hi+1).some(x=>x.atr>0 && (between((x.low-x.e21)/x.atr,-1.5,.3)||between((x.low-x.e50)/x.atr,-1.2,.25)));
   const priorTrend=h.slice(hi-12,hi).filter(x=>x.e21>x.e50||x.close>x.e50).length>=5;
   const lowRsi=Math.min(...h.slice(hi-7,hi+1).map(x=>x.rsi));
   const higherLow=a.low>minLow(h.slice(hi-4,hi)) && a.close>a.e7;
   const loc=(a.close-minLow(h.slice(hi-3,hi+1)))/a.atr;
-  const setup=near && lowRsi<=58 && a.rsi>=38 && a.rsi<65 && (a.close>=a.e50||a.e21>=a.e50) && priorTrend && higherLow && loc<=2.2;
+  const setup=near && lowRsi<=(protectedEntry?54:58) && a.rsi>=38 && a.rsi<65 && (a.close>=a.e50||a.e21>=a.e50) && priorTrend && higherLow && loc<=2.2;
   const reclaim=(p.close<=p.e7 && c.close>c.e7)||c.close>p.high;
-  const trigger=span>0 && c.close>c.open && (c.close-c.low)/span>=.55 && c.rsi-p.rsi>=.5 && reclaim &&
-    (c.rvol>=.6 || c.close-c.open>=.65*c.atr) && c.close<=c.e21+1.3*c.atr && between(c.rsi,40,65);
+  const trigger=span>0 && c.close>c.open && (c.close-c.low)/span>=(protectedEntry?.58:.55) && c.rsi-p.rsi>=(protectedEntry?1:.5) && reclaim &&
+    (c.rvol>=(protectedEntry?.85:.6) || c.close-c.open>=.65*c.atr) && c.close<=c.e21+(protectedEntry?1:1.3)*c.atr && between(c.rsi,40,protectedEntry?62:65);
   return context && setup && trigger;
 }
 function base(status:TradePlan['status'],explanation:string,trade?:TrackedTrade|null):TradePlan {
@@ -53,7 +53,7 @@ export function partialTarget(entry:number,stop:number):number {
   const c=partialConfig.cost, unit=entry*(1+c)-stop*(1-c);
   return (entry*(1+c)+partialConfig.targetR*unit)/(1-c);
 }
-export function buildPartialPlan(studies:Studies,price:number|null,dataCurrent:boolean,trade?:TrackedTrade|null,reentry?:ReentryContext,now=Date.now()):TradePlan {
+export function buildPartialPlan(studies:Studies,price:number|null,dataCurrent:boolean,trade?:TrackedTrade|null,reentry?:ReentryContext,now=Date.now(),protectedEntry=false):TradePlan {
   if (!dataCurrent||price===null||!Number.isFinite(price)||price<=0) return base('unavailable','Waiting for a current quote.',trade);
   if (trade) {
     if (price<=trade.stop) return {...base('sell',`Live price reached the protective stop at ${priceText(trade.stop)}.`,trade),
@@ -73,7 +73,7 @@ export function buildPartialPlan(studies:Studies,price:number|null,dataCurrent:b
   // The signal is a fresh 30m event; it is executable only during its next 15m bar.
   if (now-c.closeTime-1>=F15||quarter.closeTime!==c.closeTime) return base('wait','Waiting for a new completed 30m setup.');
   if (reentry&&c.closeTime+1-reentry.lastExitAt<partialConfig.cooldownHours*H) return base('wait','Three-hour cooldown after the previous full exit.');
-  if (!qualifies(f,h,w,f.length-1)||qualifies(f,h,w,f.length-2)) return base('wait','Wait for a fresh 30m reclaim after an hourly higher-low pullback in a supportive 4H trend.');
+  if (!qualifies(f,h,w,f.length-1,protectedEntry)||qualifies(f,h,w,f.length-2,protectedEntry)) return base('wait','Wait for a fresh 30m reclaim after an hourly higher-low pullback in a supportive 4H trend.');
   const anchor=[...q.slice(-12),...h.slice(-3)].reduce((a,x)=>x.low<a.low?x:a);
   const stop=Math.min(anchor.low-partialConfig.stopBuffer*hour.atr,c.close-partialConfig.stopFloor*hour.atr);
   const lower=Math.max(stop,c.close-.5*quarter.atr),upper=Math.min(c.close+.35*quarter.atr,stop+partialConfig.stopMaxAtr*hour.atr,stop/(1-partialConfig.stopMaxFraction));

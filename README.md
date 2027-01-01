@@ -1,3 +1,7 @@
+# Latest signal update (1 Jan 2027)
+
+See [EAGLE entry update](EAGLE_ENTRY_UPDATE.md) for the current sole new-entry strategy on BTC/SOL/ZEC, historical replay, limitations, and deployment. EAGLE replaces standalone LION entries on those assets. Previously opened positions retain their own rule family; new CAT entries remain disabled. Earlier update documents are historical.
+
 > **31 Dec 2026 — CAT + LION:** [Independent CAT and LION WhatsApp alerts](CAT_LION_UPDATE.md). Existing LION strategy remains unchanged; experimental CAT has its own lifecycle for BTC/ZEC/SOL. The asset toggle controls both. This document supersedes older one-position descriptions for those three pairs.
 WhatsApp monitoring: see [ALERT_MONITOR_UPDATE.md](ALERT_MONITOR_UPDATE.md).
 

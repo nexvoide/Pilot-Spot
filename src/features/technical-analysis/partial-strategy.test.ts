@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { studyMarket, type TechnicalStudy, type TerminalInterval, type TrackedTrade } from './engine';
 import { buildPartialPlan, partialTarget, partialConfig, takePartialProfit, updatePartialStop } from './partial-strategy';
-import { buildPaperTradePlan } from './paper-strategy';
 import fixtures from '../../../validation/partial/entry-fixtures.json';
 import type { MarketCandle } from '../../lib/binance/types';
 const F15=900000,H=3600000;
@@ -16,7 +15,7 @@ function position():TrackedTrade {
 }
 describe('Frozen partial exit Trend Pullback',()=>{
  it.each(fixtures)('matches the historical entry and target on $symbol', f=>{
-  const p=buildPaperTradePlan(f.symbol,build(f.bars,f.now),f.price,true,null,undefined,f.now);
+  const p=buildPartialPlan(build(f.bars,f.now),f.price,true,null,undefined,f.now);
   expect(p).toMatchObject({status:'buy',strategyMode:'partial-v1',timeframe:'30m',stopTimeframe:'1h',signalClosedAt:f.now-1,setup:'Trend Pullback'});
   expect(p.stop).toBeCloseTo(f.expectedStop,5);
   expect(p.target).toBeCloseTo(f.expectedTarget,5);

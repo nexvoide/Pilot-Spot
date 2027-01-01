@@ -32,6 +32,13 @@ describe("WhatsApp delivery monitor", () => {
     const cat = auditAlert({ ...base, key: "cat:buy:123" }, "queued", t);
     expect(mergeHistory([JSON.stringify(accepted), JSON.stringify(cat), JSON.stringify(auditAlert(base, "queued", t)), "broken"])).toEqual([accepted, cat]);
   });
+  it("retains EAGLE attribution through queue, acceptance and historical merge",()=>{
+    const event={...base,key:"15m:buy:Trend Pullback:123",alertClass:"EAGLE" as const};
+    const queued=auditAlert(event,"queued",t);
+    const sent=auditAlert(event,"accepted",t+1000,receipt);
+    expect(queued.strategy).toBe("EAGLE");
+    expect(mergeHistory([JSON.stringify(sent),JSON.stringify(queued),JSON.stringify(accepted)])).toEqual([sent,accepted]);
+  });
   it("queues an explicitly labeled non-trading test atomically and rate limits repeats", async () => {
     mocks.redis.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
     const result = await enqueueAlertTest();

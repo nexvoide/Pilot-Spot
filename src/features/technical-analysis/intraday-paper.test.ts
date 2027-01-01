@@ -17,7 +17,7 @@ describe('I2 paper strategy',()=>{
     const atr=intradayReadings(fixture.bars['1h']).at(-1)!.atr;
     const low=Math.min(...fixture.bars['15m'].slice(-8).map(x=>x.low));
     expect(plan.stop).toBeCloseTo(Math.min(low-.3*atr,fixture.bars['15m'].at(-1)!.close-1.5*atr),8);
-    expect(buildPaperTradePlan('BTCUSDT',s,price,true,null,undefined,now).strategyMode).toBe('partial-v1');
+    expect(buildPaperTradePlan('BTCUSDT',s,price,true,null,undefined,now).strategyMode).toBe('protect-v1');
     expect(buildPaperTradePlan('BTCUSDT',s,price,true,position(),undefined,now).strategyMode).toBe('research-i2');
   });
   it('ignores unfinished bars, blocks stale/gapped data and price chasing',()=>{

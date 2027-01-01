@@ -105,5 +105,76 @@
       "live_browser_preview": "not performed; local browser executable unavailable",
       "live_deployment": "not performed"
     }
+  },
+  "lion_tp123_update": {
+    "date": "2027-01-01 PKT",
+    "baseline_archive": "Candleline-Alert-Monitor-Dark-UI.zip",
+    "entry": "Unchanged 30m LION trend pullback for new BTC/ZEC/SOL positions",
+    "exit": "ladder-v1 25% at 1R, 25% at 2R, 50% at 6R; 1.5 price-R hourly trail after TP1, fee-aware BE after TP2; 12h support break, stop or 96h cap",
+    "cat": "New entries disabled, existing positions still monitored",
+    "sessions": "Context only, no forced session gate",
+    "backtest": "248 annual trades, 35.48% win, +0.60% mean annual net, -0.03% last30; annual stress -3.51%. Prior 50% method +3.14% annual, so no improvement established.",
+    "live_deployment": "not performed",
+    "document": "LION_TP123_UPDATE.md",
+    "verification": {
+      "production_build": "passed",
+      "scoped_eslint": "passed",
+      "full_suite": {
+        "passed": 467,
+        "failed": 1,
+        "known_baseline_failure": "wallet-alerts.test.ts $2M vs expected $2.00M"
+      },
+      "focused": "44 passed, including target stages, retry and CAT retirement"
+    }
+  },
+  "lion_profit_protection_update": {
+    "date": "2027-01-01 PKT",
+    "baseline_archive": "Candleline-LION-TP123-Update-2027-01-01.zip",
+    "new_positions": "protect-v1 for BTCUSDT, ZECUSDT, SOLUSDT; existing positions preserve their rule family",
+    "entry": "legacy_2_2_30_1, closed 30m fresh reclaim with 1H higher-low and rising 4H EMA50",
+    "exit": "Full position only; +0.75 net R activates +0.05 net R protective floor; hourly 4 ATR trail after 1.5 price-R; live stop, 12h support break, 96h cap",
+    "research": {
+      "configurations": 1240,
+      "qualified": 0,
+      "annual_trades": 162,
+      "annual_net_win_pct": 47.530864,
+      "annual_mean_net_pct": 9.95766,
+      "recent_trades": 9,
+      "recent_win_pct": 55.555556,
+      "recent_mean_net_pct": 0.166951,
+      "annual_higher_cost_mean_net_pct": 5.562373,
+      "annual_max_per_asset_drawdown_pct": 9.198268,
+      "annual_buys_per_day": 0.443836,
+      "limited_validation": "Older BTC/ZEC years negative; previous data reused, target frequency and 60% win not met"
+    },
+    "verification": {
+      "focused_strategy_worker": 37,
+      "full_suite": {
+        "passed": 474,
+        "failed": 1,
+        "known_baseline_failure": "wallet-alerts.test.ts $2M vs expected $2.00M"
+      },
+      "production_build": "passed",
+      "scoped_eslint": "passed"
+    },
+    "deployment": "Not performed; no new environment variables or QStash changes",
+    "document": "LION_PROFIT_PROTECTION_UPDATE.md"
+  },
+  "eagle_update": {
+    "date": "2027-01-01 PKT",
+    "entry_route": "EAGLE only for new BTCUSDT, SOLUSDT, ZECUSDT primary entries; retains original 30m setup with additional fresh 15m/30m recoveries",
+    "other_assets": "unchanged legacy strategy",
+    "existing_positions": "original exit rules and notification classes preserved; CAT exit-only",
+    "exit": "unchanged protect-v1",
+    "verification": {
+      "focused_tests_passed": 62,
+      "full_suite_passed": 485,
+      "full_suite_failed": 1,
+      "known_baseline_failure": "wallet-alerts.test.ts $2M vs $2.00M",
+      "production_build": "passed",
+      "scoped_eslint": "passed"
+    },
+    "deployment": "not performed",
+    "document": "EAGLE_ENTRY_UPDATE.md"
   }
 }

@@ -9,6 +9,7 @@ const snapshot: AlertMonitorSnapshot = {
   lastSuccessfulScanAt: now, queueDepth: 0, oldestQueuedAt: null,
   provider: { checkedAt: now, state: "authorized", journal: "checked" },
   history: [
+    { id: "eagle", strategy: "EAGLE", symbol: "BTCUSDT", title: "EAGLE BUY", message: "EAGLE BUY", generatedAt: now, updatedAt: now, stage: "sent", providerId: "id3" },
     { id: "lion", strategy: "LION", symbol: "ZECUSDT", title: "LION BUY", message: "LION BUY", generatedAt: now, updatedAt: now, stage: "accepted", providerId: "id1" },
     { id: "cat", strategy: "CAT", symbol: "ZECUSDT", title: "CAT BUY", message: "CAT BUY", generatedAt: now, updatedAt: now, stage: "delivered", providerId: "id2" },
   ],
@@ -36,6 +37,14 @@ describe("Alert Monitor UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send test WhatsApp message" }));
     await waitFor(() => expect(screen.getByText(/Test ABC123 queued/)).toBeInTheDocument());
     expect(fetchMock).toHaveBeenCalledWith("/api/wallet-manager/alert-monitor-test", expect.objectContaining({ method: "POST", body: "{}" }));
+  });
+  it("filters EAGLE separately while retaining historical classes",async()=>{
+    mount();
+    expect(await screen.findByText("EAGLE BUY", { selector: "strong" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"🦅 EAGLE"}));
+    expect(screen.getByText("EAGLE BUY", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.queryByText("LION BUY")).not.toBeInTheDocument();
+    expect(screen.queryByText("CAT BUY")).not.toBeInTheDocument();
   });
   it("does not fetch protected delivery data or expose test button when locked", async () => {
     const fetchMock = mount(false);

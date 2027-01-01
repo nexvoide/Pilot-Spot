@@ -208,42 +208,120 @@ describe("Technical Analysis WhatsApp alerts", () => {
     expect(history[0]).toMatchObject({ strategy: "TEST", stage: "accepted", providerId: "receipt-1" });
   });
 
-  it("opens one 30m Trend Pullback BUY, takes partial profit once, then closes the remaining position", async () => {
+  it("opens one full EAGLE BUY on the retained 30m branch, retries protective update and sends one full exit", async () => {
     mocks.researchEnabled = true;
-    const fixture = JSON.parse(readFileSync("validation/partial/entry-fixtures.json", "utf8"))[0];
-    const t = fixture.now;
+    const fixture = JSON.parse(readFileSync("validation/protect/entry-fixtures.json","utf8"))[0];
+    const t=fixture.now;
     vi.setSystemTime(t);
-    mocks.study.mockImplementation((_candles, interval) => ({ candles: fixture.bars[interval] ?? [], fresh:true, sufficient:true, interval, closedAt:fixture.bars[interval]?.at(-1)?.closeTime }));
+    mocks.study.mockImplementation((_candles,interval)=>({candles:fixture.bars[interval]??[],fresh:true,sufficient:true,interval,closedAt:fixture.bars[interval]?.at(-1)?.closeTime}));
     mocks.ticker.mockResolvedValue({price:String(fixture.price)});
-    await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:1});
-    expect(savedPair().trade).toMatchObject({strategyMode:"partial-v1",timeframe:"30m",stopTimeframe:"1h",researchTrailClosedAt:t-1,setup:"Trend Pullback"});
-    expect(savedPair().trade.stop).toBeCloseTo(fixture.expectedStop,5);
-    expect(savedPair().trade.target).toBeCloseTo(fixture.expectedTarget,5);
-    expect(messages()[0]).toContain("closed 30m reclaim");
-    expect(messages()[0]).toContain("Take Profit (50%)");
-    expect(messages()[0]).not.toMatch(/paper.test|paper.trad/i);
-    expect(messages()[0]).toContain("validation incomplete");
-    await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:0});
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    const entry=savedPair().trade;
+    expect(entry).toMatchObject({strategyMode:"protect-v1",alertClass:"EAGLE",timeframe:"30m",stopTimeframe:"1h"});
+    expect(messages()[0]).toContain("Alert Class: EAGLE");
+    expect(entry.stop).toBeCloseTo(fixture.expectedStop,5);
+    expect(messages()[0]).toContain("Profit Protection Trigger");
+    expect(messages()[0]).not.toMatch(/TP1|paper.test|paper.trad/i);
+    expect((await runTechnicalAlerts()).sent).toBe(0);
     vi.setSystemTime(t+60_000);
-    mocks.ticker.mockResolvedValue({price:String(savedPair().trade.target*1.001)});
-    mocks.deliver.mockRejectedValueOnce(new Error("partial provider unavailable"));
-    await expect(runTechnicalAlerts()).rejects.toThrow("partial provider unavailable");
+    mocks.ticker.mockResolvedValue({price:String(entry.target)});
+    mocks.deliver.mockRejectedValueOnce(new Error("protection provider unavailable"));
+    await expect(runTechnicalAlerts()).rejects.toThrow("protection provider unavailable");
     expect(queue).toHaveLength(1);
-    expect(savedPair().trade.partialTakenAt).toBe(t+60_000);
-    await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:1,queued:0});
-    expect(messages()[1]).toContain("TAKE PROFIT (50%)");
-    expect(messages()[1]).not.toMatch(/paper.test|paper.trad/i);
-    expect(savedPair().trade).toMatchObject({partialTakenAt:t+60_000,trailingActive:true});
-    expect(savedPair().trade.stop).toBeGreaterThan(savedPair().trade.entry);
-    await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:0});
-    mocks.ticker.mockResolvedValue({price:String(savedPair().trade.stop*.99)});
-    await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:1});
-    expect(messages()[3]).toContain("TRAILING STOP EXIT");
-    expect(messages()[3]).toContain("remaining 50%");
+    expect(savedPair().trade.profitLockAt).toBe(t+60_000);
+    expect(savedPair().trade.stop).toBeGreaterThan(entry.entry);
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()[2]).toContain("PROFIT PROTECTION ACTIVATED");
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    mocks.ticker.mockResolvedValue({price:String(savedPair().trade.stop)});
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages().at(-1)).toContain("TRAILING STOP EXIT");
+    expect(messages().at(-1)).toContain("100% of tracked position");
     expect(savedPair().trade).toBeNull();
-    await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:0});
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+  });
+
+  it("persists a fresh 15m EAGLE entry, retries its alert, protects and exits exactly once",async()=>{
+    mocks.researchEnabled=true;
+    const fixture=JSON.parse(readFileSync("validation/hybrid/entry-fixtures.json","utf8")).find((f:{kind:string})=>f.kind==="early");
+    const t=fixture.now;
+    const symbol=fixture.symbol;
+    vi.setSystemTime(t);
+    mocks.subscriptions={[symbol]:"eagle-subscription"};
+    mocks.study.mockImplementation((_candles,interval)=>({
+      candles:fixture.bars[interval]??[],fresh:true,sufficient:true,interval,
+      closedAt:fixture.bars[interval]?.at(-1)?.closeTime,
+      volumeAvailable:true,rsi:51,ema7:fixture.price,ema21:fixture.price,ema50:fixture.price,relativeVolume:1.2
+    }));
     mocks.ticker.mockResolvedValue({price:String(fixture.price)});
-    await expect(runTechnicalAlerts()).resolves.toMatchObject({sent:0});
+    mocks.deliver.mockRejectedValueOnce(new Error("retry eagle buy"));
+    await expect(runTechnicalAlerts()).rejects.toThrow("retry eagle buy");
+    const trade=savedPair(symbol).trade;
+    expect(trade).toMatchObject({strategyMode:"protect-v1",alertClass:"EAGLE",timeframe:"15m",stopTimeframe:"1h"});
+    expect(trade.stop).toBeCloseTo(fixture.expectedStop,5);
+    expect(JSON.parse(queue[0])).toMatchObject({alertClass:"EAGLE",positionOpenedAt:trade.openedAt});
+    expect(history.some(h=>h.strategy==="EAGLE"&&h.stage==="retrying")).toBe(true);
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    const buy=messages().at(-1)!;
+    expect(buy).toContain("Alert Class: EAGLE");expect(buy).toContain("closed 15m reclaim");expect(buy).toContain("15m RSI");
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    vi.setSystemTime(t+60000);
+    mocks.ticker.mockResolvedValue({price:String(trade.target)});
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages().at(-1)).toContain("PROFIT PROTECTION ACTIVATED");expect(messages().at(-1)).toContain("Alert Class: EAGLE");
+    expect(savedPair(symbol).trade.profitLockAt).toBe(t+60000);
+    mocks.ticker.mockResolvedValue({price:String(savedPair(symbol).trade.stop)});
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages().at(-1)).toContain("TRAILING STOP EXIT");expect(messages().at(-1)).toContain("Alert Class: EAGLE");
+    expect(savedPair(symbol).trade).toBeNull();
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(history.filter(h=>h.stage==="accepted").every(h=>h.strategy==="EAGLE")).toBe(true);
+  });
+
+  it("notifies a raised hourly stop once without another buy or sell",async()=>{
+    state=JSON.stringify({BTCUSDT:{subscriptionId:"btc-subscription",lastSignalKey:"old",trade:{
+      entry:100,stop:101,initialStop:95,target:105,strategyMode:"protect-v1",
+      profitLockAt:now-1000,trailingActive:true,setup:"Trend Pullback",timeframe:"30m",
+      stopTimeframe:"1h",openedAt:now-7200000,
+    }}});
+    mocks.ticker.mockResolvedValue({price:"115"});
+    mocks.build.mockReturnValue({status:"hold",explanation:"Held"});
+    mocks.updateStop.mockImplementation(trade=>({...trade,stop:108,researchTrailClosedAt:now-1}));
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()[0]).toContain("TRAILING STOP UPDATED");
+    expect(savedPair().trade.stop).toBe(108);
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    mocks.ticker.mockResolvedValue({price:"107"});
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages().at(-1)).toContain("TRAILING STOP EXIT");
+    expect(savedPair().trade).toBeNull();
+  });
+
+  it("consolidates skipped TP stages, then exits only remaining 50% at protective stop",async()=>{
+    const entry=100,stop=95,targets=[106,111,132];
+    state=JSON.stringify({BTCUSDT:{subscriptionId:"btc-subscription",lastSignalKey:"old",trade:{
+      entry,stop,initialStop:stop,target:targets[0],targets,targetStage:0,strategyMode:"ladder-v1",
+      setup:"Trend Pullback",timeframe:"30m",stopTimeframe:"1h",openedAt:now-60000,
+    }}});
+    mocks.ticker.mockResolvedValue({price:"112"});
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()[0]).toContain("TP1 + TP2 REACHED (50%)");
+    expect(savedPair().trade.targetStage).toBe(2);
+    mocks.ticker.mockResolvedValue({price:"100"});
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages().at(-1)).toContain("TRAILING STOP EXIT");
+    expect(messages().at(-1)).toContain("remaining 50%");
+    expect(savedPair().trade).toBeNull();
+  });
+
+  it("keeps old partial-v1 positions and their original 50% target",async()=>{
+    state=JSON.stringify({BTCUSDT:{subscriptionId:"btc-subscription",lastSignalKey:"old",trade:{
+      entry:100,stop:95,initialStop:95,target:105,strategyMode:"partial-v1",setup:"Trend Pullback",timeframe:"30m",openedAt:now-60000,
+    }}});
+    mocks.ticker.mockResolvedValue({price:"105"});
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages()[0]).toContain("TAKE PROFIT (50%)");
+    expect(savedPair().trade.partialTakenAt).toBe(now);
   });
 
   it("formats BUY and SELL alerts with PKT time and the required fields", () => {
@@ -701,140 +779,57 @@ describe("Technical Analysis WhatsApp alerts", () => {
 });
 
 
-describe("Independent CAT / LION WhatsApp streams", () => {
-  function useCatFixture() {
-    mocks.catEnabled = true;
-    const fixture = JSON.parse(readFileSync("validation/cat/fixtures.json", "utf8"))[0];
-    vi.setSystemTime(fixture.now);
-    mocks.subscriptions = { ZECUSDT: "zec-subscription" };
-    mocks.ticker.mockResolvedValue({ price: String(fixture.price) });
-    mocks.klines.mockImplementation(async (symbol, interval) => ({
-      candles: symbol !== "ZECUSDT" ? [] : interval === "15m" ? fixture.fifteen : interval === "1h" ? fixture.hourly : interval === "4h" ? fixture.broad : [],
-    }));
-    mocks.study.mockReturnValue({ closedAt: fixture.now - 1 });
-    mocks.build.mockReturnValue({ ...buyPlan, entry: fixture.price, stop: 500 });
-    return fixture;
+describe("CAT retirement with independent legacy exit monitoring", () => {
+  function useCatFixture(open=false) {
+    mocks.catEnabled=true;
+    const f=JSON.parse(readFileSync("validation/cat/fixtures.json","utf8"))[0];
+    vi.setSystemTime(f.now);
+    mocks.subscriptions={ZECUSDT:"zec-subscription"};
+    mocks.ticker.mockResolvedValue({price:String(f.price)});
+    mocks.klines.mockImplementation(async (symbol,interval)=>({candles:symbol!=="ZECUSDT"?[]:interval==="15m"?f.fifteen:interval==="1h"?f.hourly:interval==="4h"?f.broad:[]}));
+    mocks.study.mockReturnValue({closedAt:f.now-1});
+    mocks.build.mockReturnValue({...buyPlan,entry:f.price,stop:500});
+    if(open) state=JSON.stringify({ZECUSDT:{subscriptionId:"zec-subscription",lastSignalKey:null,trade:null,cat:{
+      trade:{entry:f.price,stop:515,initialStop:515,openedAt:f.now-60000,highest:f.price,trailClosedAt:f.now-1,trailingActive:false},
+      lastSignalClosedAt:f.now-60001,
+    }}});
+    return f;
   }
-  it("sends both BUYs in the same scan, deduplicates each, then closes CAT without closing LION", async () => {
-    const fixture = useCatFixture();
-    expect((await runTechnicalAlerts())).toMatchObject({ sent: 2, queued: 2 });
+  it("no new CAT BUY even on qualifying historic fixture",async()=>{
+    useCatFixture();
+    expect((await runTechnicalAlerts()).sent).toBe(1);
     expect(messages()[0]).toContain("Alert Class: LION");
-    expect(messages()[1]).toContain("CAT BUY SIGNAL");
-    const accepted = history.filter(x => x.stage === "accepted");
-    expect(accepted).toHaveLength(2);
-    expect(accepted.map(x => x.strategy).sort()).toEqual(["CAT", "LION"]);
-    expect(new Set(accepted.map(x => x.providerId)).size).toBe(2);
-    expect(messages()[1]).toContain("validation incomplete");
-    expect(messages()[1]).toContain("London Low");
-    expect(messages()[1]).toContain("BTC: unavailable");
-    const opened = savedPair("ZECUSDT");
-    expect(opened.trade).not.toBeNull();
-    expect(opened.cat.trade).not.toBeNull();
-    expect(opened.cat.trade.stop).toBeGreaterThan(opened.trade.stop);
-    mocks.build.mockReturnValue({ status: "hold" });
+    expect(savedPair("ZECUSDT").cat).toBeUndefined();
+  });
+  it("still monitors legacy CAT, closes only CAT at its stop; no subsequent CAT entry",async()=>{
+    const f=useCatFixture(true);
     expect((await runTechnicalAlerts()).sent).toBe(0);
-    vi.setSystemTime(fixture.now + 60_000);
-    mocks.ticker.mockResolvedValue({ price: "510" });
+    expect(savedPair("ZECUSDT").trade).toBeNull();
+    mocks.build.mockReturnValue({status:"hold"});
+    vi.setSystemTime(f.now+60000);
+    mocks.ticker.mockResolvedValue({price:"510"});
     expect((await runTechnicalAlerts()).sent).toBe(1);
     expect(messages().at(-1)).toContain("CAT STOP LOSS EXIT");
     expect(savedPair("ZECUSDT").cat.trade).toBeNull();
-    expect(savedPair("ZECUSDT").trade).toEqual(opened.trade);
-    expect((await runTechnicalAlerts()).sent).toBe(0);
-    mocks.ticker.mockResolvedValue({ price: "499" });
-    expect((await runTechnicalAlerts()).sent).toBe(1);
-    expect(messages().at(-1)).toContain("Alert Class: LION");
     expect(savedPair("ZECUSDT").trade).toBeNull();
-  });
-  it("sends CAT BUY even on the same scan as an existing LION SELL", async () => {
-    const fixture = useCatFixture();
-    state = JSON.stringify({ ZECUSDT: { subscriptionId: "zec-subscription", lastSignalKey: "existing-lion", trade: {
-      entry: 520, stop: 500, target: null, setup: "Trend Pullback", timeframe: "15m", openedAt: fixture.now - 3600000,
-    } } });
-    mocks.build.mockReturnValue({ ...sellPlan, signalClosedAt: fixture.now - 1 });
-    expect((await runTechnicalAlerts()).sent).toBe(2);
-    expect(messages()[0]).toContain("SELL SIGNAL");
-    expect(messages()[0]).toContain("Alert Class: LION");
-    expect(messages()[1]).toContain("CAT BUY SIGNAL");
-    expect(savedPair("ZECUSDT").trade).toBeNull();
-    expect(savedPair("ZECUSDT").cat.trade.entry).toBe(fixture.price);
+    mocks.ticker.mockResolvedValue({price:String(f.price)});
     expect((await runTechnicalAlerts()).sent).toBe(0);
   });
-  it("sends LION BUY while CAT is already active (even if LION was previously flat)", async () => {
-    const fixture = useCatFixture();
-    mocks.build.mockReturnValue({ status: "wait" });
-    expect((await runTechnicalAlerts()).sent).toBe(1);
-    expect(messages()[0]).toContain("CAT BUY SIGNAL");
-    const catTrade = savedPair("ZECUSDT").cat.trade;
-    mocks.build.mockReturnValue({ ...buyPlan, entry: fixture.price, stop: 500 });
-    expect((await runTechnicalAlerts()).sent).toBe(1);
-    expect(messages()[1]).toContain("Alert Class: LION");
-    expect(savedPair("ZECUSDT").cat.trade).toEqual(catTrade);
-    expect(savedPair("ZECUSDT").trade).not.toBeNull();
-  });
-  it("keeps an open CAT position when LION reaches its higher stop", async () => {
-    const fixture = useCatFixture();
-    mocks.build.mockReturnValue({ ...buyPlan, entry: fixture.price, stop: 520 });
-    expect((await runTechnicalAlerts()).sent).toBe(2);
-    const cat = savedPair("ZECUSDT").cat.trade;
-    vi.setSystemTime(fixture.now + 60_000);
-    mocks.ticker.mockResolvedValue({ price: "518" });
-    expect((await runTechnicalAlerts()).sent).toBe(1);
-    expect(messages().at(-1)).toContain("Alert Class: LION");
-    expect(savedPair("ZECUSDT").trade).toBeNull();
-    expect(savedPair("ZECUSDT").cat.trade).toEqual(cat);
-    mocks.build.mockReturnValue({ status: "hold" });
-    expect((await runTechnicalAlerts()).sent).toBe(0);
-  });
-  it("still commits and sends CAT if LION data rejects", async () => {
-    useCatFixture();
-    let seen = 0;
-    const impl = mocks.klines.getMockImplementation()!;
-    mocks.klines.mockImplementation(async (symbol, interval, limit) => {
-      if (symbol === "ZECUSDT" && interval === "15m" && ++seen === 1) throw new Error("LION history unavailable");
-      return impl(symbol, interval, limit);
-    });
-    await expect(runTechnicalAlerts()).rejects.toMatchObject({ code: "TECHNICAL_ALERT_CHECK_INCOMPLETE" });
-    expect(messages()).toHaveLength(1);
-    expect(messages()[0]).toContain("CAT BUY SIGNAL");
-    expect(savedPair("ZECUSDT").trade).toBeNull();
-    expect(savedPair("ZECUSDT").cat.trade).not.toBeNull();
-  });
-  it("preserves both positions and delivery order after rejected WhatsApp delivery", async () => {
-    useCatFixture();
+  it("retains and retries legacy CAT exit if WhatsApp fails",async()=>{
+    useCatFixture(true);
+    mocks.build.mockReturnValue({status:"wait"});
+    mocks.ticker.mockResolvedValue({price:"510"});
     mocks.deliver.mockRejectedValueOnce(new Error("provider unavailable"));
     await expect(runTechnicalAlerts()).rejects.toThrow("provider unavailable");
-    expect(queue).toHaveLength(2);
-    expect(savedPair("ZECUSDT").cat.trade).not.toBeNull();
-    expect(savedPair("ZECUSDT").trade).not.toBeNull();
-    mocks.build.mockReturnValue({ status: "hold" });
-    expect((await runTechnicalAlerts())).toMatchObject({ queued: 0, sent: 2 });
-    expect(messages()[1]).toContain("Alert Class: LION");
-    expect(messages()[2]).toContain("CAT BUY SIGNAL");
-    expect(queue).toHaveLength(0);
+    expect(queue).toHaveLength(1);
+    expect(savedPair("ZECUSDT").cat.trade).toBeNull();
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages().at(-1)).toContain("CAT STOP LOSS EXIT");
   });
-  it("clears both streams when the shared asset toggle turns OFF", async () => {
-    useCatFixture();
-    mocks.deliver.mockRejectedValueOnce(new Error("provider unavailable"));
-    await expect(runTechnicalAlerts()).rejects.toThrow("provider unavailable");
-    mocks.subscriptions = {};
+  it("disabled subscription retires both tracks",async()=>{
+    useCatFixture(true);
+    mocks.subscriptions={};
     expect((await runTechnicalAlerts()).sent).toBe(0);
-    expect(JSON.parse(state ?? "{}")).toEqual({});
-    expect(queue).toHaveLength(0);
-  });
-  it("still commits and sends LION if CAT data rejects", async () => {
-    useCatFixture();
-    // LION passes through the mocked study even though one CAT-only peer is unavailable.
-    // Reject CAT's real scan via the calendar-independent rate-limited 15m request;
-    // the first call is LION's; the second is CAT's.
-    let seen = 0;
-    const impl = mocks.klines.getMockImplementation()!;
-    mocks.klines.mockImplementation(async (symbol, interval, limit) => {
-      if (symbol === "ZECUSDT" && interval === "15m" && ++seen === 2) throw new Error("CAT history unavailable");
-      return impl(symbol, interval, limit);
-    });
-    await expect(runTechnicalAlerts()).rejects.toMatchObject({ code: "TECHNICAL_ALERT_CHECK_INCOMPLETE" });
-    expect(messages()).toHaveLength(1);
-    expect(messages()[0]).toContain("Alert Class: LION");
-    expect(savedPair("ZECUSDT").trade).not.toBeNull();
+    expect(JSON.parse(state??"{}")).toEqual({});
   });
 });
