@@ -16,10 +16,10 @@ const DAY = 86_400_000;
 
 export type AuditableAlert = {
   key: string; symbol: string; subscriptionId: string; message: string;
-  generatedAt?: number; kind?: "test"; alertClass?: "EAGLE";
+  generatedAt?: number; kind?: "test" | "report"; alertClass?: "EAGLE" | "FUTURES";
 };
 const auditSchema = z.object({
-  id: z.string(), strategy: z.enum(["EAGLE", "LION", "CAT", "TEST"]), symbol: z.string(), title: z.string(), message: z.string(),
+  id: z.string(), strategy: z.enum(["EAGLE", "LION", "CAT", "TEST", "REPORT", "FUTURES"]), symbol: z.string(), title: z.string(), message: z.string(),
   generatedAt: z.number().nullable(), updatedAt: z.number(),
   stage: z.enum(["queued", "retrying", "accepted", "pending", "sent", "delivered", "read", "failed", "restricted", "canceled"]),
   providerStatusAt: z.number().optional(), providerId: z.string().optional(), destinationKey: z.string().optional(), detail: z.string().optional(),
@@ -27,7 +27,7 @@ const auditSchema = z.object({
 export function auditAlert(alert: AuditableAlert, stage: DeliveryStage, now = Date.now(), receipt?: AlertReceipt, detail?: string): AlertAudit {
   return {
     id: createHash("sha256").update(JSON.stringify([alert.symbol, alert.subscriptionId, alert.key])).digest("hex").slice(0, 32),
-    strategy: alert.kind === "test" ? "TEST" : alert.key.startsWith("cat:") ? "CAT" : alert.alertClass === "EAGLE" ? "EAGLE" : "LION",
+    strategy: alert.alertClass === "FUTURES" ? "FUTURES" : alert.kind === "report" ? "REPORT" : alert.kind === "test" ? "TEST" : alert.key.startsWith("cat:") ? "CAT" : alert.alertClass === "EAGLE" ? "EAGLE" : "LION",
     symbol: alert.kind === "test" ? "TEST" : alert.symbol,
     title: alert.message.split("\n")[0].replace(/\*/g, "").slice(0, 160),
     message: alert.message, generatedAt: alert.generatedAt ?? null, updatedAt: now, stage,
@@ -103,7 +103,10 @@ export async function refreshAlertMonitorProvider(): Promise<void> {
     try {
       const provider = await getWhatsAppProviderInfo(includeJournal);
       snapshot = { checkedAt: Date.now(), state: provider.state, journal: includeJournal ? provider.journal ? "checked" : "unavailable" : "not-needed" };
-      if (provider.journal) await appendAudit(...reconcileReceipts(history, provider.journal, provider.destinationKey, snapshot.checkedAt));
+      if (provider.journal) {
+        const futures = provider.futures;
+        await appendAudit(...reconcileReceipts(history, provider.journal, provider.destinationKey, snapshot.checkedAt), ...(futures?.journal ? reconcileReceipts(history, futures.journal, futures.destinationKey, snapshot.checkedAt) : []));
+      }
     } catch {
       snapshot = { checkedAt: Date.now(), state: "unavailable", journal: includeJournal ? "unavailable" : "not-needed" };
     }

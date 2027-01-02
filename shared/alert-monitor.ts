@@ -1,4 +1,4 @@
-export type AlertClass = "EAGLE" | "LION" | "CAT" | "TEST";
+export type AlertClass = "EAGLE" | "LION" | "CAT" | "TEST" | "REPORT" | "FUTURES";
 export type DeliveryStage = "queued" | "retrying" | "accepted" | "pending" | "sent" | "delivered" | "read" | "failed" | "restricted" | "canceled";
 export interface AlertReceipt {
   idMessage: string;

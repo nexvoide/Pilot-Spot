@@ -199,5 +199,60 @@
       "production_build": "passed",
       "scoped_eslint": "passed"
     }
+  },
+  "weekly_performance_update": {
+    "date": "2027-01-02 PKT",
+    "scope": "Weekly WhatsApp report only; EAGLE entry and existing exit rules unchanged.",
+    "schedule": "Monday 09:00 PKT, preceding Monday\u2013Sunday, on existing scheduled worker.",
+    "calculation": "Accepted technical alert quote P/L, weighted sale legs, estimated 0.15% cost per side, example $100 per completed position. Not actual exchange fills or balance.",
+    "history": "Coverage starts on first updated worker scan; missing historical sale legs unscored.",
+    "verification": {
+      "focused_tests_passed": 58,
+      "full_suite_passed": 503,
+      "full_suite_failed": 1,
+      "known_baseline_failure": "wallet-alerts.test.ts $2M vs $2.00M",
+      "production_build": "passed",
+      "scoped_eslint": "passed"
+    },
+    "deployment": "not performed",
+    "document": "WEEKLY_PERFORMANCE_UPDATE.md"
+  },
+  "futures_update": {
+    "date": "2027-01-02 PKT",
+    "scope": "Separate experimental futures alerts and weekly report. Existing Spot unchanged.",
+    "symbols": [
+      "BTCUSDT",
+      "SOLUSDT",
+      "ZECUSDT"
+    ],
+    "default": "OFF, explicit manager PIN opt-in",
+    "environment": "FUTURES_WHATSAPP_GROUP_ID (different from spot)",
+    "weekly": "Monday 09:00 PKT previous week; per-leg and whole-position modeled P/L, separate destination",
+    "replay": {
+      "proxy": "spot OHLC, not actual futures data",
+      "annual": {
+        "completed": 412,
+        "wins": 188,
+        "net_dollars_per_100_notional": -3.944301,
+        "stress": -93.204
+      },
+      "recent": {
+        "completed": 27,
+        "wins": 13,
+        "net_dollars_per_100_notional": 13.324545,
+        "stress": 7.440793
+      },
+      "status": "NOT validated profitable, default off"
+    },
+    "verification": {
+      "full_suite_passed": 511,
+      "full_suite_failed": 1,
+      "known_baseline_failure": "wallet-alerts.test.ts $2M vs $2.00M",
+      "production_build": "passed",
+      "scoped_eslint": "passed",
+      "futures_focused_tests": "passed (included in full suite)"
+    },
+    "deployment": "not performed",
+    "document": "FUTURES_UPDATE.md"
   }
 }

@@ -33,8 +33,8 @@ function ago(time: number | null, now: number) {
   const sec = Math.max(0, Math.round((now - time) / 1000));
   return sec < 60 ? `${sec}s ago` : sec < 3600 ? `${Math.floor(sec / 60)}m ago` : sec < 86400 ? `${Math.floor(sec / 3600)}h ago` : `${Math.floor(sec / 86400)}d ago`;
 }
-const pair = (s: string) => s === "TEST" ? "Test" : s.replace(/USDT$/, "/USDT");
-const className = (s: AlertClass) => s === "EAGLE" ? "🦅 EAGLE" : s === "LION" ? "🦁 LION" : s === "CAT" ? "🐱 CAT" : "🧪 TEST";
+const pair = (s: string) => s === "REPORT" ? "Weekly" : s === "TEST" ? "Test" : s.replace(/USDT$/, "/USDT");
+const className = (s: AlertClass) => s === "EAGLE" ? "🦅 EAGLE" : s === "LION" ? "🦁 LION" : s === "CAT" ? "🐱 CAT" : s === "REPORT" ? "📊 REPORT" : s === "FUTURES" ? "⚡ FUTURES" : "🧪 TEST";
 const isDelivered = (r: AlertAudit) => r.stage === "delivered" || r.stage === "read";
 const isWaiting = (r: AlertAudit) => ["queued", "retrying", "accepted", "pending", "sent"].includes(r.stage);
 const isProblem = (r: AlertAudit) => ["retrying", "failed", "restricted"].includes(r.stage);
@@ -126,7 +126,7 @@ export function AlertMonitorPage() {
         <div className="am-panel am-history">
           <header><div><h2>Delivery history</h2><p>API acceptance is not delivery. A receipt confirms the provider's group delivery status, not that you personally read it.</p></div><span className="am-small">{history.length} recorded alerts</span></header>
           <div className="am-filters">
-            <div className="am-tabs" aria-label="Alert class">{(["ALL", "EAGLE", "LION", "CAT", "TEST"] as const).map(x => <button type="button" key={x} aria-pressed={filter === x} onClick={() => setFilter(x)} className={filter === x ? "active" : ""}>{x === "ALL" ? "All alerts" : className(x)}</button>)}</div>
+            <div className="am-tabs" aria-label="Alert class">{(["ALL", "EAGLE", "LION", "CAT", "FUTURES", "REPORT", "TEST"] as const).map(x => <button type="button" key={x} aria-pressed={filter === x} onClick={() => setFilter(x)} className={filter === x ? "active" : ""}>{x === "ALL" ? "All alerts" : className(x)}</button>)}</div>
             <label className="am-filter-label">Delivery <select value={delivery} onChange={e => setDelivery(e.target.value)}><option value="all">All statuses</option><option value="waiting">Awaiting confirmation</option><option value="delivered">Delivered / read</option><option value="issues">Issues</option></select></label>
           </div>
           {provider?.journal === "unavailable" && <p className="am-warning">Delivery journal unavailable. Statuses shown are the last recorded evidence, not a fresh delivery confirmation.</p>}

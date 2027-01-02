@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ redis: vi.fn(), provider: vi.fn() }));
 vi.mock("./wallet-storage.js", () => ({ redis: mocks.redis }));
-vi.mock("./wallet-alerts.js", () => ({ getWhatsAppProviderInfo: mocks.provider }));
+vi.mock("./wallet-alerts.js", () => ({ getWhatsAppProviderInfo: mocks.provider, futuresDestinationKey: () => null }));
 import { auditAlert, enqueueAlertTest, mergeHistory, reconcileReceipts, refreshAlertMonitorProvider } from "./alert-monitor.js";
 
 const t = 1798704000000;

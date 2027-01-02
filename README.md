@@ -1,3 +1,11 @@
+# EAGLE Futures pilot (2 Jan 2027)
+
+See [Futures update](FUTURES_UPDATE.md) for the separate WhatsApp group, default-OFF BTC/SOL/ZEC switches, LONG/SHORT, TP ladder, weekly report and historical spot-proxy replay limitations. Spot engine and weekly report remain unchanged.
+
+# Weekly performance update (2 Jan 2027)
+
+See [Weekly WhatsApp performance reporting](WEEKLY_PERFORMANCE_UPDATE.md) for the automatic Monday 09:00 PKT report, modeled P/L calculation, coverage and deployment. EAGLE signal rules are unchanged.
+
 # Latest signal update (1 Jan 2027)
 
 See [EAGLE entry update](EAGLE_ENTRY_UPDATE.md) for the current sole new-entry strategy across all enabled assets, historical replay, limitations, and deployment. EAGLE replaces standalone LION entries globally; historical replay covered BTC/SOL/ZEC only. Previously opened positions retain their own rule family; new CAT entries remain disabled. Earlier update documents are historical.

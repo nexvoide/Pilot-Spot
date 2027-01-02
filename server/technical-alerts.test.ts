@@ -89,6 +89,9 @@ import {
 let state: string | null;
 let queue: string[];
 let history: Record<string, unknown>[];
+let performanceLedger: string[];
+let coverageStart: number;
+let lastQueuedEnd: number;
 let lock: string | null;
 const now = Date.UTC(2026, 11, 29, 6, 0);
 
@@ -129,6 +132,7 @@ beforeEach(() => {
   state = null;
   queue = [];
   history = [];
+  performanceLedger=[];coverageStart=0;lastQueuedEnd=0;
   lock = null;
   mocks.ticker.mockResolvedValue({ price: "100" });
   mocks.klines.mockResolvedValue({
@@ -158,27 +162,35 @@ beforeEach(() => {
     }
     if (action === "GET") return state;
     if (action === "LINDEX") return queue[0] ?? null;
+    if(action==="ZRANGEBYSCORE")return performanceLedger.filter(row=>JSON.parse(row).acceptedAt<=Number(command[3])).slice(Number(command[5]),Number(command[5])+Number(command[6]));
+    if(action==="EVAL"&&String(key).includes("weekly-performance-enqueue")){
+      if(lock!==command[7]||lastQueuedEnd!==Number(command[8]))return 0;
+      for(let i=10;i<command.length;i+=2){queue.push(String(command[i]));history.unshift(JSON.parse(String(command[i+1])));}
+      lastQueuedEnd=Number(command[9]);return 1;
+    }
     if (
       action === "EVAL" &&
       typeof key === "string" &&
       key.includes("redis.call('SET', KEYS[2]")
     ) {
-      if (lock !== command[8]) return 0;
-      state = String(command[9]);
-      for (let i = 12; i < command.length; i += 2) {
+      if (lock !== command[9]) return 0;
+      state = String(command[10]);
+      coverageStart ||= Number(command[13]);
+      for (let i = 14; i < command.length; i += 2) {
         queue.push(String(command[i]));
         history.unshift(JSON.parse(String(command[i + 1])));
       }
-      return 1;
+      return [1,String(coverageStart),String(lastQueuedEnd)];
     }
     if (
       action === "EVAL" &&
       typeof key === "string" &&
       key.includes("redis.call('LPOP'")
     ) {
-      if (lock !== command[6] || queue[0] !== command[7]) return 0;
+      if (lock !== command[7] || queue[0] !== command[8]) return 0;
       queue.shift();
-      if (command[8]) history.unshift(JSON.parse(String(command[8])));
+      if (command[9]) history.unshift(JSON.parse(String(command[9])));
+      if(command[10])performanceLedger.push(String(command[10]));
       return 1;
     }
     if (
@@ -282,6 +294,10 @@ describe("Technical Analysis WhatsApp alerts", () => {
     expect(savedPair(symbol).trade).toBeNull();
     expect((await runTechnicalAlerts()).sent).toBe(0);
     expect(history.filter(h=>h.stage==="accepted").every(h=>h.strategy==="EAGLE")).toBe(true);
+    const recorded=performanceLedger.map(s=>JSON.parse(s));
+    expect(recorded).toHaveLength(2);
+    expect(recorded[0]).toMatchObject({strategy:"EAGLE",symbol,positionOpenedAt:trade.openedAt,event:{type:"buy",entry:trade.entry}});
+    expect(recorded[1]).toMatchObject({strategy:"EAGLE",symbol,positionOpenedAt:trade.openedAt,event:{type:"exit",entry:trade.entry,fraction:1,final:true}});
   });
 
   it.each(["SUIUSDT", "ETHUSDT", "XAUUSDT", "XAGUSDT"])("uses real EAGLE entry routing and full history for %s, including untuned assets", async symbol => {
@@ -339,6 +355,40 @@ describe("Technical Analysis WhatsApp alerts", () => {
     mocks.study.mockReturnValue({candles:[],fresh:false,sufficient:false});
     expect((await runTechnicalAlerts()).sent).toBe(0);
     expect(savedPair("SUIUSDT").trade).toBeNull();
+  });
+
+  it("records accepted trade quotes and sends one weekly report for the prior PKT week",async()=>{
+    vi.setSystemTime(Date.UTC(2027,0,2,10)); // Saturday PKT
+    mocks.subscriptions={SUIUSDT:"sui-subscription"};
+    mocks.build.mockImplementation((_studies,price,_current,trade)=>trade?{status:"hold"}:{...buyPlan,entry:price,signalClosedAt:Date.now()-1,setupClosedAt:Date.now()-1});
+    mocks.deliver.mockRejectedValueOnce(new Error("buy delivery unavailable"));
+    await expect(runTechnicalAlerts()).rejects.toThrow("buy delivery unavailable");
+    expect(performanceLedger).toHaveLength(0);
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(performanceLedger).toHaveLength(1);
+    expect(JSON.parse(performanceLedger[0]).event).toMatchObject({type:"buy",entry:100});
+    advance(15);
+    mocks.ticker.mockResolvedValue({price:"94.75"});
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(performanceLedger).toHaveLength(2);
+    expect(JSON.parse(performanceLedger[1]).event).toMatchObject({type:"exit",price:94.75,fraction:1,final:true});
+    // Disabling the asset must not delete already accepted performance.
+    mocks.subscriptions={};
+    vi.setSystemTime(Date.UTC(2027,0,4,3,59)); // Monday 08:59 PKT
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    vi.setSystemTime(Date.UTC(2027,0,4,4,0)); // Monday 09:00 PKT
+    mocks.deliver.mockRejectedValueOnce(new Error("report provider unavailable"));
+    await expect(runTechnicalAlerts()).rejects.toThrow("report provider unavailable");
+    expect(queue).toHaveLength(1);
+    expect((await runTechnicalAlerts()).sent).toBe(1);
+    expect(messages().at(-1)).toContain("WEEKLY PERFORMANCE REPORT");
+    expect(messages().at(-1)).toContain("SUI/USDT");
+    expect(messages().at(-1)).toContain("-5.53% net");
+    expect(messages().at(-1)).toContain("Partial week");
+    expect(history[0]).toMatchObject({strategy:"REPORT",stage:"accepted"});
+    expect(performanceLedger).toHaveLength(2);
+    expect((await runTechnicalAlerts()).sent).toBe(0);
+    expect(queue).toHaveLength(0);
   });
 
   it("notifies a raised hourly stop once without another buy or sell",async()=>{

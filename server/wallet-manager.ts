@@ -14,6 +14,7 @@ import {
   setWalletTags,
 } from "./wallet-tracking.js";
 import { redis, storageConfigured } from "./wallet-storage.js";
+import { setFuturesAlertSymbol } from "./futures-settings.js";
 import { setTechnicalAlertSymbol } from "./technical-alert-settings.js";
 
 const COOKIE = "spot_wallet_session";
@@ -234,6 +235,7 @@ export async function handleWalletManager(
         400,
         "INVALID_BODY",
       );
+    if(input.market === "futures") return setFuturesAlertSymbol(input.symbol, input.enabled);
     return setTechnicalAlertSymbol(input.symbol, input.enabled);
   }
   if (

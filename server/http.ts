@@ -11,6 +11,7 @@ import { getWalletTrackingStatus } from './wallet-tracking.js';
 import { getWalletDetails, getWalletExtras, getWalletWinRates } from './wallet-details.js';
 import { handleWalletManager } from './wallet-manager.js';
 import { getTechnicalTrades, getTechnicalDerivatives, getTechnicalEvents } from './technical-market.js';
+import { getFuturesAlertSettings } from './futures-settings.js';
 import { getEnabledTechnicalAlertSymbols } from './technical-alert-settings.js';
 import { MetalsDataService, metalFeedStatus } from './metals-data.js';
 import { getCapitalFlowSnapshot, getCapitalWallet, getCapitalInstitution } from './capital-flow.js';
@@ -78,7 +79,7 @@ async function route(url: URL): Promise<unknown> {
   if (url.pathname === '/api/technical/derivatives') return getTechnicalDerivatives(readSymbol(url));
   if (url.pathname === '/api/technical/fundamentals') return getFundamentals(readSymbol(url));
   if (url.pathname === '/api/technical/events') return getTechnicalEvents();
-  if (url.pathname === '/api/technical/alerts') return { symbols: await getEnabledTechnicalAlertSymbols() };
+  if (url.pathname === '/api/technical/alerts') return url.searchParams.get('market') === 'futures' ? getFuturesAlertSettings() : { symbols: await getEnabledTechnicalAlertSymbols() };
   if (url.pathname === '/api/wallet-tracking') return getWalletTrackingStatus();
   if (url.pathname === '/api/wallet-tracking/details') return getWalletDetails(url.searchParams.get('address') ?? '');
   if (url.pathname === '/api/wallet-tracking/details/extras') return getWalletExtras(url.searchParams.get('address') ?? '');

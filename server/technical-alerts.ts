@@ -28,6 +28,7 @@ import { redis } from "./wallet-storage.js";
 import { deliverWhatsAppMessage } from "./wallet-alerts.js";
 import { getTechnicalAlertSettings } from "./technical-alert-settings.js";
 import { getTechnicalEvents } from "./event-calendar.js";
+import { PERFORMANCE_LEDGER, PERFORMANCE_META, acceptedPerformance, performanceEventSchema, queueWeeklyPerformance } from "./technical-performance.js";
 import { entryEventRisk, type CalendarResult } from "../shared/market-calendar.js";
 
 const LOCK_KEY = "spot-ladder:technical-alerts:lock:v1";
@@ -40,16 +41,18 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 redis.call('SET', KEYS[2], ARGV[2])
 redis.call('HSET', KEYS[5], 'scan', ARGV[3])
 if ARGV[4] ~= '' then redis.call('HSET', KEYS[5], 'lastSuccess', ARGV[4]) end
-for i=5,#ARGV,2 do
+redis.call('HSETNX', KEYS[6], 'coverageStart', ARGV[5])
+for i=6,#ARGV,2 do
   redis.call('RPUSH', KEYS[3], ARGV[i])
   redis.call('LPUSH', KEYS[4], ARGV[i+1])
 end
 redis.call('LTRIM', KEYS[4], 0, ${MONITOR_LIMIT - 1})
-return 1`;
+return {1, redis.call('HGET', KEYS[6], 'coverageStart'), redis.call('HGET', KEYS[6], 'lastQueuedEnd') or '0'}`;
 const ACK = `-- technical-monitor-ack
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if redis.call('LINDEX', KEYS[2], 0) ~= ARGV[2] then return 0 end
 redis.call('LPOP', KEYS[2])
+if ARGV[4] ~= '' then redis.call('ZADD', KEYS[4], ARGV[5], ARGV[4]) end
 if ARGV[3] ~= '' then
   redis.call('LPUSH', KEYS[3], ARGV[3])
   redis.call('LTRIM', KEYS[3], 0, ${MONITOR_LIMIT - 1})
@@ -105,7 +108,8 @@ const stateSchema = z.record(z.string(), pairStateSchema);
 const queuedAlertSchema = z.object({
   subscriptionId: z.string(),
   generatedAt: z.number().optional(),
-  kind: z.literal("test").optional(),
+  kind: z.enum(["test","report"]).optional(),
+  performance: performanceEventSchema.optional(),
   alertClass: z.literal("EAGLE").optional(),
   // New events identify the virtual BUY that opened their position. The
   // optional field allows safe draining of records from the previous release.
@@ -394,6 +398,7 @@ function closePosition(
       key,
       symbol,
       positionOpenedAt: trade.openedAt,
+      performance: {type:"exit",entry:trade.entry,price,fraction:isLadderTrade(trade)?ladderRemaining(trade.targetStage??0)/100:(isPartialTrade(trade)&&trade.partialTakenAt!==undefined) ? .5 : 1,final:true,reason,observedAt:now},
       message: formatTechnicalSellAlert({
         symbol,
         price,
@@ -451,6 +456,7 @@ function partialPosition(symbol:string,trade:TrackedTrade,price:number,now:numbe
   if(updated===trade || trade.target===null) return undefined;
   const key=`partial:${symbol}:${trade.openedAt}`;
   return {next:{...remembered,lastSignalKey:key,trade:updated},event:{key,symbol,positionOpenedAt:trade.openedAt,
+    performance:{type:"exit",entry:trade.entry,price,fraction:.5,final:false,reason:"50% take profit",observedAt:now},
     message:formatTechnicalPartialAlert({symbol,price,target:trade.target,stop:updated.stop,detectedAt:new Date(now)})}};
 }
 
@@ -470,7 +476,7 @@ function ladderPosition(symbol:string,trade:TrackedTrade,price:number,now:number
     "ℹ️ Observed quote, not an executed order. Validation incomplete.",
     `🕒 Time: ${formatTime(new Date(now))}`,
   ].join("\n");
-  return {next:after===3?{...remembered,lastSignalKey:key,lastExitAt:now,lastExitLevel:trade.entryReference??trade.entry,trade:null}:{...remembered,lastSignalKey:key,trade:updated},event:{key,symbol,positionOpenedAt:trade.openedAt,message}};
+  return {next:after===3?{...remembered,lastSignalKey:key,lastExitAt:now,lastExitLevel:trade.entryReference??trade.entry,trade:null}:{...remembered,lastSignalKey:key,trade:updated},event:{key,symbol,positionOpenedAt:trade.openedAt,performance:{type:"exit",entry:trade.entry,price,fraction:booked/100,final:after===3,reason:"TP"+reached.join("+TP"),observedAt:now},message}};
 }
 function protectPosition(symbol:string,trade:TrackedTrade,price:number,now:number,remembered: Omit<PairState,"trade">): {next:PairState;event:SignalEvent}|undefined {
   const updated=activateProfitLock(trade,price,now);
@@ -614,6 +620,7 @@ async function inspectSymbol(
       key,
       symbol,
       positionOpenedAt: nextTrade.openedAt,
+      performance:{type:"buy",entry:nextTrade.entry,observedAt:nextTrade.openedAt},
       message: formatTechnicalBuyAlert({
         symbol,
         timeframe: nextTrade.timeframe,
@@ -771,28 +778,19 @@ export async function runTechnicalAlerts(): Promise<{
       const queued = { ...event, generatedAt: scannedAt };
       return [JSON.stringify(queued), JSON.stringify(auditAlert(queued, "queued", scannedAt))];
     });
-    if (
-      (await redis([
-        "EVAL",
-        SAVE,
-        5,
-        LOCK_KEY,
-        STATE_KEY,
-        QUEUE_KEY,
-        MONITOR_HISTORY,
-        MONITOR_HEALTH,
-        token,
-        JSON.stringify(nextState),
-        JSON.stringify(scan),
-        failed === 0 ? String(scannedAt) : "",
-        ...encodedEvents,
-      ])) !== 1
-    ) {
-      throw new ApiError(
-        "Technical alert check expired.",
-        503,
-        "TECHNICAL_ALERT_CHECK_EXPIRED",
-      );
+    const saved = await redis([
+      "EVAL", SAVE, 6, LOCK_KEY, STATE_KEY, QUEUE_KEY, MONITOR_HISTORY, MONITOR_HEALTH, PERFORMANCE_META,
+      token, JSON.stringify(nextState), JSON.stringify(scan), failed === 0 ? String(scannedAt) : "",
+      String(scannedAt), ...encodedEvents,
+    ]);
+    if (!Array.isArray(saved) || saved[0] !== 1) {
+      throw new ApiError("Technical alert check expired.",503,"TECHNICAL_ALERT_CHECK_EXPIRED");
+    }
+    // A report failure must never stop normal trading-alert delivery.
+    try {
+      await queueWeeklyPerformance(LOCK_KEY,token,Number(saved[1]),Number(saved[2]),scannedAt);
+    } catch {
+      console.warn("Weekly technical performance report could not be queued; next scan will retry.");
     }
     let sent = 0;
     for (let processed = 0; processed < 10; processed++) {
@@ -811,12 +809,18 @@ export async function runTechnicalAlerts(): Promise<{
         /* Remove malformed legacy queue records. */
       }
       let audit = "";
+      let performance = "";
+      let acceptedAt = 0;
       const test = alert?.kind === "test" && alert.symbol === "TEST" && alert.subscriptionId === "monitor-test" && alert.key.startsWith("test:");
-      if (alert && (test || (!alert.kind && isPositionTransition(alert) &&
+      const report = alert?.kind === "report" && alert.symbol === "REPORT" && alert.subscriptionId === "weekly-performance" && /^weekly:\d+:\d+$/.test(alert.key);
+      if (alert && (test || report || (!alert.kind && isPositionTransition(alert) &&
         (await getTechnicalAlertSettings())[alert.symbol] === alert.subscriptionId))) {
         try {
           const receipt = await deliverWhatsAppMessage(alert.message);
-          audit = JSON.stringify(auditAlert(alert, "accepted", Date.now(), receipt));
+          acceptedAt = Date.now();
+          audit = JSON.stringify(auditAlert(alert, "accepted", acceptedAt, receipt));
+          const record=acceptedPerformance(alert,acceptedAt);
+          if(record)performance=JSON.stringify(record);
           sent++;
         } catch (error) {
           // Keep the original queue item until the provider accepts it; diagnostic failure must not alter retry behavior.
@@ -827,7 +831,7 @@ export async function runTechnicalAlerts(): Promise<{
         audit = JSON.stringify(auditAlert(alert, "canceled", Date.now(), undefined, "Subscription no longer active or unsupported legacy event."));
       }
       if (
-        (await redis(["EVAL", ACK, 3, LOCK_KEY, QUEUE_KEY, MONITOR_HISTORY, token, raw, audit])) !== 1
+        (await redis(["EVAL", ACK, 4, LOCK_KEY, QUEUE_KEY, MONITOR_HISTORY, PERFORMANCE_LEDGER, token, raw, audit, performance, String(acceptedAt)])) !== 1
       ) {
         throw new ApiError(
           "Technical alert queue acknowledgement failed.",

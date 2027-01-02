@@ -110,14 +110,17 @@ function formatPositionClosedAlert(
   ].join("\n");
 }
 
-function configuration() {
+function configuration(destination: "spot" | "futures" = "spot") {
   const {
     GREEN_API_URL: host,
     GREEN_API_INSTANCE_ID: instance,
     GREEN_API_TOKEN: token,
-    WHATSAPP_GROUP_ID: group,
+    WHATSAPP_GROUP_ID: spotGroup,
+    FUTURES_WHATSAPP_GROUP_ID: futuresGroup,
   } = process.env;
-  if (!host || !instance || !token || !group || !storageConfigured())
+  const group = destination === "futures" ? futuresGroup?.trim() : spotGroup;
+  if (!host || !instance || !token || !group || !storageConfigured() ||
+      (destination === "futures" && group === spotGroup?.trim()))
     throw new ApiError(
       "Wallet alerts are not configured.",
       503,
@@ -213,10 +216,22 @@ async function sendMessage(
 export async function deliverWhatsAppMessage(message: string): Promise<AlertReceipt> {
   return sendMessage(configuration(), message);
 }
+/** No fallback to the spot group; separate destination required. */
+export function futuresDestinationKey(): string | null {
+  try { return createHash("sha256").update(configuration("futures").group).digest("hex"); }
+  catch { return null; }
+}
+export async function deliverFuturesWhatsAppMessage(message: string, expectedDestination: string): Promise<AlertReceipt> {
+  const config = configuration("futures");
+  if(createHash("sha256").update(config.group).digest("hex") !== expectedDestination)
+    throw new ApiError("Futures WhatsApp destination changed.",503,"FUTURES_DESTINATION_CHANGED");
+  return sendMessage(config,message);
+}
 
 /** Only return the configured group's receipt metadata; never expose token, URL, or group ID. */
 export async function getWhatsAppProviderInfo(includeJournal: boolean): Promise<{
   state: string; destinationKey: string; journal: unknown[] | null;
+  futures?: { destinationKey: string; journal: unknown[] | null };
 }> {
   const config = configuration();
   const destinationKey = createHash("sha256").update(config.group).digest("hex");
@@ -239,7 +254,10 @@ export async function getWhatsAppProviderInfo(includeJournal: boolean): Promise<
   const raw = journalResult.status === "fulfilled" ? journalResult.value : null;
   const journal = Array.isArray(raw) ? raw.filter((r: unknown) => r && typeof r === "object" &&
     "chatId" in r && r.chatId === config.group) : null;
-  return { state, destinationKey, journal };
+  const futureKey=futuresDestinationKey();
+  const futureGroup=process.env.FUTURES_WHATSAPP_GROUP_ID?.trim();
+  const futureJournal=Array.isArray(raw) ? raw.filter((r:unknown)=>r&&typeof r==="object"&&"chatId" in r&&r.chatId===futureGroup) : null;
+  return { state, destinationKey, journal, ...(futureKey?{futures:{destinationKey:futureKey,journal:futureJournal}}:{}) };
 }
 
 export async function runWalletAlerts(): Promise<{

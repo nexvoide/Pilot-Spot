@@ -115,3 +115,28 @@ describe("Technical Analysis WhatsApp alert toggle", () => {
     expect(updates).toEqual([]);
   });
 });
+
+
+it("keeps futures enablement independent from spot and uses the futures destination setting",async()=>{
+  let futureEnabled:string[]=[];
+  const prior=fetch;
+  vi.stubGlobal("fetch",vi.fn(async(path:string,options?:RequestInit)=>{
+    if(path==="/api/technical/alerts?market=futures")return response({configured:true,symbols:futureEnabled});
+    if(path==="/api/wallet-manager/technical-alerts"){
+      const input=JSON.parse(String(options?.body));
+      if(input.market==="futures"){
+        futureEnabled=input.enabled?[input.symbol]:[];
+        return response({configured:true,symbols:futureEnabled});
+      }
+    }
+    return prior(path,options);
+  }));
+  const client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}});
+  render(<QueryClientProvider client={client}><TechnicalAlertToggle symbol="BTCUSDT" pairLabel="BTC/USDT"/><TechnicalAlertToggle mode="futures" symbol="BTCUSDT" pairLabel="BTC/USDT"/></QueryClientProvider>);
+  const futures=screen.getByRole("switch",{name:"Futures WhatsApp alerts for BTC/USDT"});
+  const spot=screen.getByRole("switch",{name:"WhatsApp alerts for BTC/USDT"});
+  await waitFor(()=>expect(futures).toBeEnabled());
+  fireEvent.click(futures);await waitFor(()=>expect(futures).toHaveAttribute("aria-checked","true"));
+  expect(spot).toHaveAttribute("aria-checked","false");
+  expect(futureEnabled).toEqual(["BTCUSDT"]);
+});

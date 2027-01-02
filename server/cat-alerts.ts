@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PerformanceEvent } from "./technical-performance.js";
 import type { MarketCandle } from "../src/lib/binance/types.js";
 import { priceText } from "../src/features/technical-analysis/engine.js";
 import { intradayReadings } from "../src/features/technical-analysis/intraday-paper.js";
@@ -22,7 +23,7 @@ export const catStateSchema = z.object({
 });
 export type CatState = z.infer<typeof catStateSchema>;
 type CatTrade = z.infer<typeof catTradeSchema>;
-export type CatSignalEvent = { key: string; symbol: string; positionOpenedAt: number; message: string };
+export type CatSignalEvent = { key: string; symbol: string; positionOpenedAt: number; message: string; performance?: PerformanceEvent };
 export type CatInspection = { next: CatState; event?: CatSignalEvent; diagnostic?: { result: string; reason: string } };
 export interface CatDependencies {
   candles: (symbol: string, interval: "15m" | "1h" | "4h") => Promise<MarketCandle[]>;
@@ -61,6 +62,7 @@ function catExit(symbol: string, state: CatState, trade: CatTrade, price: number
   return {
     next: { ...state, trade: null, lastExitAt: now },
     event: { key: `cat:exit:${symbol}:${trade.openedAt}`, symbol, positionOpenedAt: trade.openedAt,
+      performance:{type:"exit",entry:trade.entry,price,fraction:1,final:true,reason:stop?"SL hit":"Structural breakdown",observedAt:now},
       message: [
         heading, "", `🪙 *Pair: ${pairName(symbol)}*`, `💰 *Current Price: ${priceText(price)}*`,
         `🟢 CAT Entry: ${priceText(trade.entry)}`, `🛑 Protective Stop: ${priceText(trade.stop)}`,
@@ -158,6 +160,7 @@ export async function inspectCatSymbol(symbol: string, previous: CatState | unde
   return {
     next: { ...state, trade: newTrade, lastSignalClosedAt: setup.signalClosedAt },
     event: { key: `cat:buy:${symbol}:${setup.signalClosedAt}`, symbol, positionOpenedAt: openedAt,
+      performance:{type:"buy",entry:quote,observedAt:openedAt},
       message: formatCatBuy(symbol, setup, newTrade, notes, newsNote) },
   };
 }

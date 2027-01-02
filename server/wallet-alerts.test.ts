@@ -23,9 +23,9 @@ vi.mock("./technical-alerts.js", () => ({
   }),
 }));
 
-vi.mock("./alert-monitor.js", () => ({ refreshAlertMonitorProvider: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("./alert-monitor.js", () => ({ refreshAlertMonitorProvider: vi.fn().mockResolvedValue(undefined), MONITOR_LIMIT:1000 }));
 
-import { runWalletAlerts, deliverWhatsAppMessage, getWhatsAppProviderInfo } from "./wallet-alerts.js";
+import { runWalletAlerts, deliverWhatsAppMessage, getWhatsAppProviderInfo, futuresDestinationKey, deliverFuturesWhatsAppMessage } from "./wallet-alerts.js";
 import handler from "../api/wallet-alerts.js";
 
 const address = "0x3ff54fd26855db3758d0b5ae7aed47440c47f705";
@@ -40,6 +40,7 @@ beforeEach(() => {
   vi.stubEnv("GREEN_API_TOKEN", "exampletoken");
   vi.stubEnv("WHATSAPP_GROUP_ID", "123456@g.us");
   vi.stubEnv("WALLET_ALERTS_CRON_SECRET", "a".repeat(32));
+  vi.stubEnv("FUTURES_WHATSAPP_GROUP_ID", "");
   state = null;
   queue = [];
   lock = null;
@@ -383,4 +384,18 @@ it("retains the provider ID and reads only matching group status receipts", asyn
   expect(String(vi.mocked(fetch).mock.calls[1][0])).toContain("/getStateInstance/");
   expect(String(vi.mocked(fetch).mock.calls[2][0])).toContain("/lastOutgoingMessages/");
   expect(String(vi.mocked(fetch).mock.calls[2][0])).toContain("minutes=1440");
+});
+
+it("uses only the distinct Futures group and rejects a mismatched group",async()=>{
+  vi.stubEnv("FUTURES_WHATSAPP_GROUP_ID","987654@g.us");
+  const fetcher=vi.fn(async()=>new Response(JSON.stringify({idMessage:"futures-id"}),{status:200}));
+  vi.stubGlobal("fetch",fetcher);
+  const key=futuresDestinationKey()!;
+  expect(key).toBeTruthy();
+  await deliverFuturesWhatsAppMessage("futures test",key);
+  const call=fetcher.mock.calls as unknown as Array<[URL,RequestInit]>;
+  expect(JSON.parse(String(call[0][1].body))).toEqual({chatId:"987654@g.us",message:"futures test"});
+  await expect(deliverFuturesWhatsAppMessage("wrong","wrong")).rejects.toMatchObject({code:"FUTURES_DESTINATION_CHANGED"});
+  vi.stubEnv("FUTURES_WHATSAPP_GROUP_ID","123456@g.us");
+  expect(futuresDestinationKey()).toBeNull();
 });

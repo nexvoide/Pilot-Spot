@@ -2,6 +2,7 @@ import { refreshAlertMonitorProvider } from "../server/alert-monitor.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { runWalletAlerts } from "../server/wallet-alerts.js";
+import { runFuturesAlerts } from "../server/futures-alerts.js";
 import { runTechnicalAlerts } from "../server/technical-alerts.js";
 
 export default async function handler(
@@ -30,9 +31,10 @@ export default async function handler(
     return;
   }
   try {
-    const [wallet, technical] = await Promise.allSettled([
+    const [wallet, technical, futures] = await Promise.allSettled([
       runWalletAlerts(),
       runTechnicalAlerts(),
+      runFuturesAlerts(),
       refreshAlertMonitorProvider(),
     ]);
     if (wallet.status === "rejected" || technical.status === "rejected") {
@@ -41,6 +43,7 @@ export default async function handler(
         JSON.stringify({
           wallet: wallet.status === "fulfilled" ? wallet.value : null,
           technical: technical.status === "fulfilled" ? technical.value : null,
+          futures: futures.status === "fulfilled" ? futures.value : { error: "Futures check failed" },
           error: "One or more alert checks failed",
         }),
       );
@@ -48,7 +51,7 @@ export default async function handler(
     }
     response.statusCode = 200;
     response.end(
-      JSON.stringify({ wallet: wallet.value, technical: technical.value }),
+      JSON.stringify({ wallet: wallet.value, technical: technical.value, futures: futures.status === "fulfilled" ? futures.value : { error: "Futures check failed; next scheduled scan will retry" } }),
     );
   } catch {
     response.statusCode = 503;

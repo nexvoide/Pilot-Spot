@@ -21,6 +21,7 @@ import { brand } from '@/lib/brand';
 import { MetalsFeedPanel } from './MetalsFeedPanel';
 import { metalMarket, metalMarkets, normalizeTerminalSymbol } from '../../../shared/terminal-markets';
 import { TerminalIcon as Icon } from './icons';
+import { isFuturesSymbol } from '../../../shared/futures-alerts';
 import { TechnicalAlertToggle } from './TechnicalAlertToggle';
 import './technical-analysis.css';
 
@@ -253,6 +254,7 @@ export function TechnicalAnalysisPage() {
       <div className="ta-favorites">{['ZECUSDT', 'BTCUSDT', 'SOLUSDT', 'ETHUSDT', 'XAUUSDT', 'XAGUSDT'].map((s) => <button key={s} className={symbol === s ? 'is-active' : ''} onClick={() => choosePair(s)}>{metalMarket(s)?.name ?? s.replace('USDT', '')}</button>)}</div>
       <div className="ta-feed-status"><span className={`ta-feed-pill ${wsCurrent ? 'is-live' : dataCurrent ? 'is-polling' : 'is-offline'}`}><i />{metalsUnavailable ? 'Feed unavailable' : marketClosed ? 'Market closed' : wsCurrent ? 'Streaming' : dataCurrent ? 'Polling · 15s' : market.ticker.isPending && (!isMetal || !market.metalsStatus.isError) ? 'Connecting' : 'Feed unavailable'}</span><span className="ta-age">{lastUpdate ? `Updated ${Math.max(0, Math.floor((now - lastUpdate) / 1000))}s ago` : metalsUnavailable ? 'Public feed · retry shortly' : 'Waiting for first update'}</span><button className={`ta-icon-button ${market.ticker.isFetching ? 'is-refreshing' : ''}`} onClick={refresh} aria-label="Refresh market analysis"><Icon name="refresh" size={17} /></button></div>
       <TechnicalAlertToggle key={symbol} symbol={symbol} pairLabel={`${base}/${quoteAsset}`} />
+      {isFuturesSymbol(symbol) && <TechnicalAlertToggle key={symbol+"-futures"} mode="futures" symbol={symbol} pairLabel={`${base}/${quoteAsset}`} />}
     </section>
 
     {(errors.length > 0 || market.ticker.isError || (!allFresh && essentialReady)) && <div className="ta-data-warning" role="status"><Icon name="info" /><span>{!allFresh && essentialReady ? 'Some candles are delayed or missing. Setup guidance is paused until the feed catches up.' : `${errors.length || 'Price'} market feed${errors.length > 1 ? 's are' : ' is'} unavailable. Available charts remain visible; guidance needs a complete, current dataset.`}</span><button onClick={refresh}>Retry</button></div>}
