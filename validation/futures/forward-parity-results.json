@@ -1,0 +1,29 @@
+[
+  {
+    "symbol": "BTCUSDT",
+    "decisions": 8760,
+    "correct": 8760,
+    "expected": 64,
+    "observed": 64,
+    "maxStopRel": 0,
+    "diffs": []
+  },
+  {
+    "symbol": "SOLUSDT",
+    "decisions": 8760,
+    "correct": 8760,
+    "expected": 73,
+    "observed": 73,
+    "maxStopRel": 2.220446049250313e-16,
+    "diffs": []
+  },
+  {
+    "symbol": "ZECUSDT",
+    "decisions": 8760,
+    "correct": 8760,
+    "expected": 63,
+    "observed": 63,
+    "maxStopRel": 2.220446049250313e-16,
+    "diffs": []
+  }
+]

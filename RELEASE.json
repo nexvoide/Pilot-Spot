@@ -254,5 +254,25 @@
     },
     "deployment": "not performed",
     "document": "FUTURES_UPDATE.md"
+  },
+  "futures_forward_update": {
+    "date": "2027-01-02 PKT",
+    "model": "EAGLE-FWD-1",
+    "scope": "Futures-only frozen volatility-guard LONG breakout / SHORT recovery on closed 1h plus 4h regime; separate forward model ledger. Legacy positions retain exits; no Spot or Whale changes.",
+    "capitalModel": "$1,000 / 10x illustrative isolated, three equal sleeves; 1.5% sleeve risk initially $5; observed fees/funding estimation only",
+    "result": "Not robustness-qualified; historical 2026 +$117.70 55.92% 152 trades, recent -$9.77, earlier periods negative. Forward observation only.",
+    "verification": {
+      "hourly_entry_parity": "26,280/26,280 decisions, 200 eligible entry references, exact stops within floating precision",
+      "futures_focused_tests_passed": 17,
+      "full_suite_passed": 522,
+      "full_suite_failed": 1,
+      "known_baseline_failure": "wallet-alerts.test.ts $2M vs $2.00M (unchanged)",
+      "production_build": "passed",
+      "scoped_eslint": "passed",
+      "public_feed_smoke": "BTC, SOL and ZEC closed 1h/4h (500 each), mark, last quote and settled funding validated read-only",
+      "source_isolation": "342/347 baseline files byte-identical; only 4 Futures source/test files and RELEASE changed"
+    },
+    "deployment": "not performed; overlay ZIP, existing env and schedule unchanged",
+    "document": "FUTURES_FORWARD_UPDATE.md"
   }
 }
