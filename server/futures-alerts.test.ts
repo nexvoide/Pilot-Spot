@@ -52,6 +52,22 @@ beforeEach(()=>{
 });
 afterEach(()=>vi.useRealTimers());
 describe("Futures research alert logic",()=>{
+  it("delivers an independent test with all symbols off, retries failures, and leaves the trade ledger untouched", async () => {
+    const test={key:"futures:test:example",symbol:"TEST",message:"Futures connection test, not a trading signal.",generatedAt:Date.now()};
+    queue.push(JSON.stringify(test));
+    mocks.deliver.mockRejectedValueOnce(Error("temporary failure"));
+    await expect(runFuturesAlerts()).rejects.toThrow("temporary failure");
+    expect(queue).toHaveLength(1);
+    expect(ledger).toEqual([]);
+    expect(await runFuturesAlerts()).toMatchObject({sent:1,checked:0});
+    expect(queue).toEqual([]);
+    expect(ledger).toEqual([]);
+    expect(mocks.deliver).toHaveBeenCalledWith(test.message,D);
+    expect(mocks.forwardBars).not.toHaveBeenCalled();
+    expect(mocks.quote).not.toHaveBeenCalled();
+    const ack=mocks.redis.mock.calls.find(([command])=>String(command[1]).includes("-- futures-ack"));
+    expect(JSON.parse(String(ack![0][11]))).toMatchObject({strategy:"FUTURES",symbol:"TEST",stage:"accepted",destinationKey:D});
+  });
   it.each(fixtures)("uses closed multi-timeframe data for $direction with directional stops/targets",f=>{
     const p=futuresEntry(f.bars,f.quote,f.now)!;
     expect(p.direction).toBe(f.direction);

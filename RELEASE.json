@@ -274,5 +274,19 @@
     },
     "deployment": "not performed; overlay ZIP, existing env and schedule unchanged",
     "document": "FUTURES_FORWARD_UPDATE.md"
+  },
+  "futures_delivery_test_update": {
+    "date": "2027-01-02 PKT",
+    "scope": "Independent fixed Futures delivery test in Alert Monitor; existing Spot and Futures strategies, weekly reporting, and scheduling unchanged.",
+    "verification": {
+      "focused_tests": 43,
+      "full_suite_passed": 528,
+      "full_suite_failed": 1,
+      "known_baseline_failure": "wallet-alerts.test.ts $2M vs $2.00M",
+      "production_build": "passed",
+      "scoped_eslint": "passed",
+      "delivery": "mocked; no live WhatsApp message or deployment"
+    },
+    "document": "FUTURES_DELIVERY_TEST_UPDATE.md"
   }
 }

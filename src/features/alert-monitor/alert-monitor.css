@@ -236,6 +236,9 @@
   border-color: #2f4b42;
   background: #151f25;
 }
+.am-test-actions {
+  justify-content: flex-end;
+}
 .am-test-panel .am-test-feedback,
 .am-test-panel .am-error {
   grid-column: 1 / -1;
@@ -243,6 +246,10 @@
 .am-page .am-test-feedback {
   color: var(--am-green);
   font-weight: 650;
+}
+.am-page .am-futures-unconfigured {
+  color: var(--am-secondary);
+  font-weight: 400;
 }
 .am-scan-metrics {
   display: grid;

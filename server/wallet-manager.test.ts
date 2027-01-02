@@ -2,8 +2,8 @@ import { Readable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const fake = vi.hoisted(() => ({ data: new Map<string, string>(), monitor: vi.fn(), test: vi.fn() }));
-vi.mock("./alert-monitor.js", async (importOriginal) => ({ ...await importOriginal<typeof import("./alert-monitor.js")>(), getAlertMonitor: fake.monitor, enqueueAlertTest: fake.test }));
+const fake = vi.hoisted(() => ({ data: new Map<string, string>(), monitor: vi.fn(), test: vi.fn(), futureTest: vi.fn() }));
+vi.mock("./alert-monitor.js", async (importOriginal) => ({ ...await importOriginal<typeof import("./alert-monitor.js")>(), getAlertMonitor: fake.monitor, enqueueAlertTest: fake.test, enqueueFuturesAlertTest: fake.futureTest }));
 vi.mock("./wallet-storage.js", () => ({
   WALLET_KEY: "spot-ladder:tracked-wallets:v1",
   storageConfigured: () =>
@@ -96,6 +96,7 @@ beforeEach(() => {
   fake.data.clear();
   fake.monitor.mockReset();
   fake.test.mockReset();
+  fake.futureTest.mockReset();
   vi.resetModules();
   vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.example");
   vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "test-only-token");
@@ -535,5 +536,13 @@ it("protects monitor and test endpoints with the existing manager session and or
   expect((await call("/api/wallet-manager/alert-monitor-test", { method: "POST", cookie, origin: "https://other.test", body: {} })).code).toBe(403);
   expect(fake.test).not.toHaveBeenCalled();
   expect((await call("/api/wallet-manager/alert-monitor-test", { method: "POST", cookie, body: {} })).data).toMatchObject({ stage: "queued" });
+  expect(fake.test).toHaveBeenCalledTimes(1);
+  expect((await call("/api/wallet-manager/alert-monitor-test", { method: "POST", body: { destination: "futures" } })).code).toBe(401);
+  expect((await call("/api/wallet-manager/alert-monitor-test", { method: "POST", cookie, origin: "https://other.test", body: { destination: "futures" } })).code).toBe(403);
+  expect((await call("/api/wallet-manager/alert-monitor-test", { method: "POST", cookie, body: { destination: "unknown" } })).code).toBe(400);
+  expect(fake.futureTest).not.toHaveBeenCalled();
+  fake.futureTest.mockResolvedValue({ id: "future-id", ref: "DEF456", stage: "queued" });
+  expect((await call("/api/wallet-manager/alert-monitor-test", { method: "POST", cookie, body: { destination: "futures" } })).data).toMatchObject({ ref: "DEF456" });
+  expect(fake.futureTest).toHaveBeenCalledTimes(1);
   expect(fake.test).toHaveBeenCalledTimes(1);
 });

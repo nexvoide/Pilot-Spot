@@ -40,6 +40,7 @@ export interface AlertMonitorSnapshot {
   asOf: number;
   scan: ScanSnapshot | null;
   lastSuccessfulScanAt: number | null;
+  futuresConfigured?: boolean;
   queueDepth: number;
   oldestQueuedAt: number | null;
   provider: ProviderSnapshot | null;

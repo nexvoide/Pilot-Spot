@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ redis: vi.fn(), provider: vi.fn() }));
+const mocks = vi.hoisted(() => ({ redis: vi.fn(), provider: vi.fn(), destination: vi.fn() }));
 vi.mock("./wallet-storage.js", () => ({ redis: mocks.redis }));
-vi.mock("./wallet-alerts.js", () => ({ getWhatsAppProviderInfo: mocks.provider, futuresDestinationKey: () => null }));
-import { auditAlert, enqueueAlertTest, mergeHistory, reconcileReceipts, refreshAlertMonitorProvider } from "./alert-monitor.js";
+vi.mock("./wallet-alerts.js", () => ({ getWhatsAppProviderInfo: mocks.provider, futuresDestinationKey: mocks.destination }));
+import { auditAlert, enqueueAlertTest, enqueueFuturesAlertTest, mergeHistory, reconcileReceipts, refreshAlertMonitorProvider } from "./alert-monitor.js";
 
 const t = 1798704000000;
 const base = { key: "buy:123", symbol: "ZECUSDT", subscriptionId: "active", message: "BUY", generatedAt: t };
@@ -48,6 +48,34 @@ describe("WhatsApp delivery monitor", () => {
     expect(JSON.parse(command[6])).toMatchObject({ kind: "test", symbol: "TEST", subscriptionId: "monitor-test", message: expect.stringContaining(result.ref) });
     expect(JSON.parse(command[7])).toMatchObject({ strategy: "TEST", stage: "queued" });
     await expect(enqueueAlertTest()).rejects.toMatchObject({ code: "TEST_RATE_LIMIT" });
+  });
+  it("queues the Futures test only to its own destination and without a trade event", async () => {
+    mocks.destination.mockReturnValue("future-dest");
+    mocks.redis.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    const result = await enqueueFuturesAlertTest();
+    const command = mocks.redis.mock.calls[0][0];
+    expect(command.slice(3, 6)).toEqual(["spot-ladder:futures:v1:future-dest:test-rate", "spot-ladder:futures:v1:future-dest:queue", "spot-ladder:alert-monitor:history:v1"]);
+    const q = JSON.parse(command[6]);
+    expect(q).toMatchObject({ symbol: "TEST", message: expect.stringContaining(result.ref) });
+    expect(q.message).toContain("CANDLELINE FUTURES");
+    expect(q).not.toHaveProperty("event");
+    const audit = JSON.parse(command[7]);
+    expect(audit).toMatchObject({ id: result.id, strategy: "FUTURES", stage: "queued", symbol: "TEST" });
+    expect(auditAlert({ ...q, subscriptionId: "future-dest", alertClass: "FUTURES" }, "accepted").id).toBe(result.id);
+    await expect(enqueueFuturesAlertTest()).rejects.toMatchObject({ code: "TEST_RATE_LIMIT" });
+  });
+  it("rejects a missing or invalid Futures destination without queuing anything", async () => {
+    mocks.destination.mockReturnValue(null);
+    await expect(enqueueFuturesAlertTest()).rejects.toMatchObject({ code: "FUTURES_NOT_CONFIGURED" });
+    expect(mocks.redis).not.toHaveBeenCalled();
+  });
+  it("reconciles Futures test receipts only for the correct destination", async () => {
+    const future = auditAlert({...base, symbol: "TEST", alertClass: "FUTURES", subscriptionId: "group-b"}, "accepted", Date.now(), { idMessage: "receipt", destinationKey: "group-b" });
+    mocks.redis.mockResolvedValueOnce("OK").mockResolvedValueOnce([JSON.stringify(future)]).mockResolvedValue(1);
+    mocks.provider.mockResolvedValue({ state: "authorized", destinationKey: "group-a", journal: [entry("read")], futures: { destinationKey: "group-b", journal: [entry("delivered")] } });
+    await refreshAlertMonitorProvider();
+    const append = mocks.redis.mock.calls.find(([command]) => String(command[1]).includes("alert-monitor-append"));
+    expect(JSON.parse(append![0][4])).toMatchObject({ id: future.id, strategy: "FUTURES", stage: "delivered" });
   });
   it("checks recently accepted older queued alerts and records matching receipts", async () => {
     const recent = { ...accepted, generatedAt: 1, updatedAt: Date.now() };

@@ -63,10 +63,14 @@ export function AlertMonitorPage() {
     mutationFn: () => request<{ ref: string; stage: string }>("alert-monitor-test", "POST"),
     onSuccess: () => { void monitor.refetch(); },
   });
-  const expired = (monitor.error instanceof MonitorError && monitor.error.status === 401) || (test.error instanceof MonitorError && test.error.status === 401);
+  const futuresTest = useMutation({
+    mutationFn: () => request<{ ref: string; stage: string }>("alert-monitor-test", "POST", { destination: "futures" }),
+    onSuccess: () => { setFilter("FUTURES"); setDelivery("all"); void monitor.refetch(); },
+  });
+  const expired = (monitor.error instanceof MonitorError && monitor.error.status === 401) || (test.error instanceof MonitorError && test.error.status === 401) || (futuresTest.error instanceof MonitorError && futuresTest.error.status === 401);
   const authenticated = auth.data?.authenticated === true && !expired;
   const data = authenticated && !monitor.isError ? monitor.data : undefined;
-  function handleUnlock(e: FormEvent) { e.preventDefault(); test.reset(); unlock.mutate(); }
+  function handleUnlock(e: FormEvent) { e.preventDefault(); test.reset(); futuresTest.reset(); unlock.mutate(); }
   const now = data?.asOf ?? Date.now();
   const scan = data?.scan;
   const age = scan ? now - scan.at : Infinity;
@@ -109,13 +113,19 @@ export function AlertMonitorPage() {
         <div className="am-stats">
           <article className="am-stat"><span>Alert worker</span><strong className={`am-${workerTone}`}><i/>{worker}</strong><small>{scan ? ago(scan.at, now) : "Waiting for scheduled scan"}</small></article>
           <article className="am-stat"><span>WhatsApp instance</span><strong className={providerFresh && provider?.state === "authorized" ? "am-good" : "am-warn"}><i/>{providerLabel}</strong><small>{provider ? `Checked ${ago(provider.checkedAt, now)}` : "No provider check yet"}</small></article>
-          <article className="am-stat"><span>Local queue</span><strong className={data.queueDepth > 0 ? "am-warn" : ""}>{data.queueDepth}</strong><small>{data.queueDepth ? data.oldestQueuedAt ? `Oldest ${ago(data.oldestQueuedAt, now)}` : "Waiting · age unknown" : "No queued messages"}</small></article>
+          <article className="am-stat"><span>Spot queue</span><strong className={data.queueDepth > 0 ? "am-warn" : ""}>{data.queueDepth}</strong><small>{data.queueDepth ? data.oldestQueuedAt ? `Oldest ${ago(data.oldestQueuedAt, now)}` : "Waiting · age unknown" : "No queued messages"}</small></article>
           <article className="am-stat"><span>Confirmed receipts</span><strong>{delivered}</strong><small>{pending} awaiting confirmation · {issues} issues</small></article>
         </div>
         <div className="am-panel am-test-panel">
-          <div><h2>End-to-end delivery test</h2><p>Queue a clearly labeled test in the same group and wait for the scheduled worker. It does not create a trading position.</p></div>
-          <button className="am-button am-primary" onClick={() => test.mutate()} disabled={test.isPending}><TerminalIcon name="bell" size={18} />{test.isPending ? "Queuing…" : "Send test WhatsApp message"}</button>
-          {test.data && <p className="am-test-feedback" role="status">Test {test.data.ref} queued. Look for its receipt below after the next scheduled scan.</p>}
+          <div><h2>End-to-end delivery test</h2><p>Test either WhatsApp group independently. Tests are queued for the scheduled worker and do not create trades.</p></div>
+          <div className="am-actions am-test-actions">
+            <button className="am-button am-primary" onClick={() => test.mutate()} disabled={test.isPending}><TerminalIcon name="bell" size={18} />{test.isPending ? "Queuing Spot…" : "Send Spot test message"}</button>
+            <button className="am-button" onClick={() => futuresTest.mutate()} disabled={futuresTest.isPending || !data.futuresConfigured}><TerminalIcon name="bell" size={18} />{futuresTest.isPending ? "Queuing Futures…" : "Send Futures test message"}</button>
+          </div>
+          {!data.futuresConfigured && <p className="am-test-feedback am-futures-unconfigured">Futures group unavailable. Configure a distinct FUTURES_WHATSAPP_GROUP_ID and redeploy.</p>}
+          {futuresTest.data && <p className="am-test-feedback" role="status">Futures test {futuresTest.data.ref} queued. Check the Futures group and its delivery receipt after the next scheduled scan.</p>}
+          {futuresTest.isError && <p className="am-error" role="alert">Futures: {futuresTest.error.message}</p>}
+          {test.data && <p className="am-test-feedback" role="status">Spot test {test.data.ref} queued. Look for its receipt below after the next scheduled scan.</p>}
           {test.isError && <p className="am-error" role="alert">{test.error.message}</p>}
         </div>
         <div className="am-panel am-scan-summary">

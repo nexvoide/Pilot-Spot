@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { redis } from "./wallet-storage.js";
-import { getWhatsAppProviderInfo } from "./wallet-alerts.js";
+import { getWhatsAppProviderInfo, futuresDestinationKey } from "./wallet-alerts.js";
+import { futuresPrefix } from "./futures-settings.js";
 import { ApiError } from "./errors.js";
 import type { AlertAudit, AlertReceipt, AlertMonitorSnapshot, ScanSnapshot, ProviderSnapshot, DeliveryStage } from "../shared/alert-monitor.js";
 
@@ -127,6 +128,7 @@ export async function getAlertMonitor(): Promise<AlertMonitorSnapshot> {
   return {
     asOf: Date.now(), scan: parseJson<ScanSnapshot>(scanRaw),
     lastSuccessfulScanAt: typeof successRaw === "string" && Number.isFinite(Number(successRaw)) ? Number(successRaw) : typeof successRaw === "number" ? successRaw : null,
+    futuresConfigured: futuresDestinationKey() !== null,
     queueDepth: depth, oldestQueuedAt: head?.generatedAt ?? null,
     provider: parseJson<ProviderSnapshot>(providerRaw), history,
   };
@@ -149,5 +151,23 @@ export async function enqueueAlertTest() {
   const result = await redis(["EVAL", ENQUEUE_TEST, 3, TEST_RATE_KEY, TECH_QUEUE, MONITOR_HISTORY, JSON.stringify(event), JSON.stringify(audit)]);
   if (result === 0) throw new ApiError("Please wait one minute before sending another test.", 429, "TEST_RATE_LIMIT", 60);
   if (result !== 1) throw new ApiError("Test could not be queued.", 503, "TEST_QUEUE_UNAVAILABLE");
+  return { id: audit.id, ref, stage: "queued" };
+}
+
+/** Queue a fixed connection test only for the configured, distinct Futures group. */
+export async function enqueueFuturesAlertTest() {
+  const destination = futuresDestinationKey();
+  if (!destination) throw new ApiError("Set a distinct FUTURES_WHATSAPP_GROUP_ID and redeploy.", 503, "FUTURES_NOT_CONFIGURED");
+  const prefix = futuresPrefix(destination);
+  const now = Date.now(), uuid = randomUUID();
+  const ref = uuid.slice(0, 8).toUpperCase();
+  const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Karachi", dateStyle: "medium", timeStyle: "short", hourCycle: "h23" }).format(new Date(now));
+  // No event field: the Futures worker will deliver this without creating a trade record.
+  const message = `✅ *CANDLELINE FUTURES — WHATSAPP DELIVERY TEST*\n\n⚡ Group: Futures\n🔖 Test reference: ${ref}\n🕒 Queued: ${time} PKT\n\nThis is a connection test, not a trading signal.`;
+  const queued = { key: `futures:test:${uuid}`, symbol: "TEST", generatedAt: now, message };
+  const audit = auditAlert({ ...queued, subscriptionId: destination, alertClass: "FUTURES" }, "queued", now);
+  const result = await redis(["EVAL", ENQUEUE_TEST, 3, prefix + ":test-rate", prefix + ":queue", MONITOR_HISTORY, JSON.stringify(queued), JSON.stringify(audit)]);
+  if (result === 0) throw new ApiError("Please wait one minute before sending another Futures test.", 429, "TEST_RATE_LIMIT", 60);
+  if (result !== 1) throw new ApiError("Futures test could not be queued.", 503, "TEST_QUEUE_UNAVAILABLE");
   return { id: audit.id, ref, stage: "queued" };
 }

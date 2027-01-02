@@ -1,4 +1,4 @@
-import { getAlertMonitor, enqueueAlertTest } from "./alert-monitor.js";
+import { getAlertMonitor, enqueueAlertTest, enqueueFuturesAlertTest } from "./alert-monitor.js";
 import {
   createHash,
   createHmac,
@@ -199,8 +199,10 @@ export async function handleWalletManager(
       "MANAGER_LOCKED",
     );
   if (url.pathname === "/api/wallet-manager/alert-monitor-test" && request.method === "POST") {
-    await body(request); // fixed test only, with existing origin/session protection
-    return enqueueAlertTest();
+    const input = await body(request); // fixed tests only, with existing origin/session protection
+    if (input.destination === "futures") return enqueueFuturesAlertTest();
+    if (input.destination === undefined || input.destination === "spot") return enqueueAlertTest();
+    throw new ApiError("Select Spot or Futures.", 400, "INVALID_BODY");
   }
   if (
     url.pathname === "/api/wallet-manager/tags" &&
